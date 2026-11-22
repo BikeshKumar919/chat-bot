@@ -1,15 +1,29 @@
 
+
 def rank_candidates_by_similarity(search_results: list) -> list:
 
     candidate_scores = {}
 
     for result in search_results:
+
         candidate_id = result["candidate_id"]
         similarity = 1 - result["distance"]
 
         if candidate_id not in candidate_scores:
+
             candidate_scores[candidate_id] = {
                 "candidate_id": candidate_id,
+
+                # Preserve structured candidate profile
+                "candidate_name": result.get("candidate_name"),
+                "email": result.get("email"),
+                "phone": result.get("phone"),
+                "experience_years": result.get("experience_years"),
+                "skills": result.get("skills") or [],
+                "education": result.get("education") or [],
+                "projects": result.get("projects") or [],
+
+                # Semantic search information
                 "best_similarity": similarity,
                 "matching_chunks": []
             }
@@ -38,3 +52,4 @@ def rank_candidates_by_similarity(search_results: list) -> list:
         candidate["rank"] = rank
 
     return ranked_candidates
+

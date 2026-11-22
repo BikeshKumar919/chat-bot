@@ -14,6 +14,12 @@ from backend.services.candidate_search import search_and_rank_candidates
 from backend.services.job_analyzer import analyze_job_description
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import Form
+from backend.services.resume_processor import process_resume
+from backend.repositories.resume_repository import (
+    create_candidate_and_chunks
+)
+from backend.config.database import get_db_connection
 
 # --------------------------------
 # 1. Initialize FastAPI
@@ -106,67 +112,115 @@ def health_check():
 # 4. Resume Upload API
 # --------------------------------
 
+
 @app.post("/resumes/upload")
 async def upload_resumes(
+    job_id: str = Form(...),
     files: List[UploadFile] = File(...)
 ):
-
     if len(files) > 100:
         raise HTTPException(
             status_code=400,
             detail="Maximum 100 resumes can be uploaded at once"
         )
 
-    uploaded_resumes = []
+    # Verify that the job exists
+    connection = get_db_connection()
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute(
+            "SELECT job_id FROM jobs WHERE job_id = %s",
+            (job_id,)
+        )
+        job = cursor.fetchone()
+    finally:
+        cursor.close()
+        connection.close()
+
+    if not job:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Job not found: {job_id}"
+        )
+
+    results = []
 
     for file in files:
+        file_path = None
 
-        extension = Path(file.filename or "").suffix.lower()
+        try:
+            extension = Path(file.filename or "").suffix.lower()
 
-        if extension not in ALLOWED_EXTENSIONS:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unsupported file format: {file.filename}"
+            if extension not in ALLOWED_EXTENSIONS:
+                raise ValueError("Only PDF and DOCX files are supported")
+
+            content = await file.read()
+
+            if not content:
+                raise ValueError("Uploaded file is empty")
+
+            if len(content) > MAX_FILE_SIZE:
+                raise ValueError("File exceeds 5 MB limit")
+
+            # Generate unique filename
+            unique_id = uuid.uuid4().hex
+            saved_filename = f"{unique_id}{extension}"
+            file_path = UPLOAD_DIR / saved_filename
+
+            # Save original resume locally
+            file_path.write_bytes(content)
+
+            # Extract text
+            resume_text = extract_resume_text(file_path)
+
+            if not resume_text.strip():
+                raise ValueError("No readable text found in resume")
+
+            # Extract information, chunk and generate embeddings
+            processed = process_resume(
+                resume_text=resume_text,
+                job_id=job_id,
+                candidate_id="pending"
             )
 
-        # Read file content
-        content = await file.read()
-
-        if not content:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Empty file: {file.filename}"
+            # Save candidate and chunks in one transaction
+            saved = create_candidate_and_chunks(
+                job_id=job_id,
+                resume_filename=file.filename or saved_filename,
+                resume_information=processed["resume_information"],
+                chunks=processed["chunks"]
             )
 
-        if len(content) > MAX_FILE_SIZE:
-            raise HTTPException(
-                status_code=400,
-                detail=f"File exceeds 5 MB limit: {file.filename}"
-            )
+            results.append({
+                "candidate_id": saved["candidate_id"],
+                "filename": file.filename,
+                "status": "success",
+                "chunks_saved": saved["chunks_saved"]
+            })
 
-        # Generate unique filename
-        candidate_id = str(uuid.uuid4())
+        except Exception as error:
+            results.append({
+                "filename": file.filename,
+                "status": "failed",
+                "message": str(error)
+            })
 
-        saved_filename = f"{candidate_id}{extension}"
+        finally:
+            await file.close()
 
-        file_path = UPLOAD_DIR / saved_filename
-
-        # Save file
-        file_path.write_bytes(content)
-
-        uploaded_resumes.append({
-            "candidate_id": candidate_id,
-            "original_filename": file.filename,
-            "saved_filename": saved_filename,
-            "size_bytes": len(content),
-            "status": "uploaded"
-        })
+    successful = sum(
+        1 for item in results if item["status"] == "success"
+    )
 
     return {
-        "message": "Resumes uploaded successfully",
-        "total_uploaded": len(uploaded_resumes),
-        "candidates": uploaded_resumes
+        "job_id": job_id,
+        "total_processed": len(results),
+        "successful": successful,
+        "failed": len(results) - successful,
+        "candidates": results
     }
+
 
 
 @app.post("/resumes/extract")
@@ -274,13 +328,12 @@ async def evaluate_candidates(request: JobDescriptionRequest):
 
 class CandidateSearchRequest(BaseModel):
     job_id: str
-    query: str
+    
 
 @app.post("/candidates/search")
 def search_candidates(request: CandidateSearchRequest):
 
     results = search_and_rank_candidates(
-        query=request.query,
         job_id=request.job_id
     )
 

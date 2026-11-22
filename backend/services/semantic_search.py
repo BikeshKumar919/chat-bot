@@ -15,22 +15,32 @@ def search_resume_chunks(
 
     # Step 2: Connect to PostgreSQL
     connection = get_db_connection()
+    cursor = None
 
     try:
         register_vector(connection)
 
         cursor = connection.cursor()
 
-        # Step 3: Search similar resume chunks
+        # Step 3: Search matching chunks and retrieve candidate profiles
         sql = """
             SELECT
-                candidate_id,
-                chunk_index,
-                chunk_text,
-                embedding <=> %s AS distance
-            FROM resume_chunks
-            WHERE job_id = %s
-            ORDER BY embedding <=> %s
+                c.candidate_id,
+                c.candidate_name,
+                c.email,
+                c.phone,
+                c.extracted_experience,
+                c.extracted_skills,
+                c.education,
+                c.projects,
+                rc.chunk_index,
+                rc.chunk_text,
+                rc.embedding <=> %s AS distance
+            FROM resume_chunks rc
+            JOIN candidates c
+                ON rc.candidate_id = c.candidate_id
+            WHERE rc.job_id = %s
+            ORDER BY rc.embedding <=> %s
             LIMIT %s;
         """
 
@@ -52,13 +62,24 @@ def search_resume_chunks(
         for row in results:
             matches.append({
                 "candidate_id": row[0],
-                "chunk_index": row[1],
-                "chunk_text": row[2],
-                "distance": float(row[3])
+                "candidate_name": row[1],
+                "email": row[2],
+                "phone": row[3],
+                "experience_years": (
+                    float(row[4]) if row[4] is not None else None
+                ),
+                "skills": row[5] or [],
+                "education": row[6] or [],
+                "projects": row[7] or [],
+                "chunk_index": row[8],
+                "chunk_text": row[9],
+                "distance": float(row[10])
             })
 
         return matches
 
     finally:
-        cursor.close()
+        if cursor is not None:
+            cursor.close()
+
         connection.close()
