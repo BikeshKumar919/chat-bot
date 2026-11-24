@@ -1,3 +1,4 @@
+from fastapi.middleware.cors import CORSMiddleware
 from backend.services.batch_evaluator import evaluate_all_candidates
 from typing import List
 from fastapi import UploadFile, File
@@ -29,6 +30,19 @@ app = FastAPI(
     title="AI Resume Screening System",
     description="Upload and manage candidate resumes",
     version="1.0.0"
+)
+
+app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173"
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # --------------------------------
@@ -338,3 +352,96 @@ def search_candidates(request: CandidateSearchRequest):
     )
 
     return results
+
+
+
+@app.get("/jobs")
+def get_all_jobs():
+
+    connection = get_db_connection()
+    cursor = None
+
+    try:
+        cursor = connection.cursor()
+
+        sql = """
+            SELECT
+                job_id,
+                title,
+                description,
+                required_skills,
+                preferred_skills,
+                minimum_experience,
+                created_at
+            FROM jobs
+            ORDER BY created_at DESC;
+        """
+
+        cursor.execute(sql)
+        rows = cursor.fetchall()
+
+        jobs = []
+
+        for row in rows:
+            jobs.append({
+                "job_id": row[0],
+                "title": row[1],
+                "description": row[2],
+                "required_skills": row[3] or [],
+                "preferred_skills": row[4] or [],
+                "minimum_experience": (
+                    float(row[5]) if row[5] is not None else None
+                ),
+                "created_at": row[6]
+            })
+
+        return {
+            "total_jobs": len(jobs),
+            "jobs": jobs
+        }
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        connection.close()
+
+
+
+
+
+
+@app.get("/dashboard/stats")
+def get_dashboard_stats():
+    connection = get_db_connection()
+    cursor = None
+
+    try:
+        cursor = connection.cursor()
+
+        sql = """
+            SELECT
+                (SELECT COUNT(*) FROM jobs) AS total_jobs,
+                (SELECT COUNT(*) FROM candidates) AS total_candidates,
+                (SELECT COUNT(*) FROM candidates) AS total_resumes,
+                (
+                    SELECT COUNT(*)
+                    FROM candidates
+                    WHERE uploaded_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+                ) AS recent_uploads;
+        """
+
+        cursor.execute(sql)
+        row = cursor.fetchone()
+
+        return {
+            "total_jobs": row[0],
+            "total_candidates": row[1],
+            "total_resumes": row[2],
+            "recent_uploads": row[3]
+        }
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+        connection.close()
