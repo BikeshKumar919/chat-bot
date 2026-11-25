@@ -1,3 +1,4 @@
+
 import { Routes, Route } from 'react-router-dom'
 
 import Sidebar from './components/Sidebar'
@@ -5,6 +6,8 @@ import Sidebar from './components/Sidebar'
 import Dashboard from './pages/Dashboard'
 import Jobs from './pages/Jobs'
 import Candidates from './pages/Candidates'
+import ResumeUpload from './pages/ResumeUpload'
+import CandidateDetails from './pages/CandidateDetails'
 
 import './App.css'
 
@@ -29,6 +32,11 @@ function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/jobs" element={<Jobs />} />
             <Route path="/candidates" element={<Candidates />} />
+            <Route path="/upload-resumes" element={<ResumeUpload />} />
+            <Route
+              path="/candidates/:candidateId"
+              element={<CandidateDetails />}
+            />
           </Routes>
 
         </section>

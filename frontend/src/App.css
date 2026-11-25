@@ -222,3 +222,56 @@ body {
   background-color: #cffafe;
   color: #0891b2;
 }
+
+
+
+.upload-result-box {
+  background: #f1f5f9;
+  padding: 20px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+}
+
+.upload-result-box p {
+  color: #64748b;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+
+.upload-result-box h3 {
+  color: #172554;
+  font-weight: 700;
+  margin: 0;
+}
+
+.upload-result-box.success {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+
+.upload-result-box.success h3 {
+  color: #047857;
+}
+
+.upload-result-box.failed {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.upload-result-box.failed h3 {
+  color: #b91c1c;
+}
+
+
+.candidate-avatar {
+  width: 65px;
+  height: 65px;
+  min-width: 65px;
+  border-radius: 50%;
+  background: #dbeafe;
+  color: #2563eb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+}

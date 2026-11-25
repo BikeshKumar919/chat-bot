@@ -1,3 +1,4 @@
+
 import { NavLink } from 'react-router-dom'
 
 function Sidebar() {
@@ -24,6 +25,11 @@ function Sidebar() {
         <NavLink to="/candidates" className="menu-item">
           <i className="bi bi-people"></i>
           Candidates
+        </NavLink>
+
+        <NavLink to="/upload-resumes" className="menu-item">
+          <i className="bi bi-cloud-upload"></i>
+          Upload Resumes
         </NavLink>
       </nav>
     </aside>

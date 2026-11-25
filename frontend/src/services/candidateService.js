@@ -7,3 +7,8 @@ export const searchCandidates = async (jobId) => {
 
   return response.data;
 };
+
+export const getCandidateById = async (candidateId) => {
+  const response = await api.get(`/candidates/${candidateId}`);
+  return response.data;
+};

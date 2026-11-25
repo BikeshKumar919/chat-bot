@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from fastapi import HTTPException
 from pydantic import BaseModel
 from backend.services.candidate_search import search_and_rank_candidates
+from backend.repositories.resume_repository import get_candidate_by_id
 
 from backend.services.job_analyzer import analyze_job_description
 
@@ -445,3 +446,17 @@ def get_dashboard_stats():
         if cursor is not None:
             cursor.close()
         connection.close()
+
+
+@app.get("/candidates/{candidate_id}")
+def get_candidate(candidate_id: int):
+
+    candidate = get_candidate_by_id(candidate_id)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Candidate not found"
+        )
+
+    return candidate

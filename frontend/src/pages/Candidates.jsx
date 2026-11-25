@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import api from "../services/api";
 import { searchCandidates } from "../services/candidateService";
+import { useNavigate } from "react-router-dom";
 
 function Candidates() {
   const [jobs, setJobs] = useState([]);
@@ -12,6 +13,7 @@ function Candidates() {
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState("");
+  const navigate = useNavigate();
 
   // Load available jobs when the page opens
   useEffect(() => {
@@ -177,9 +179,20 @@ function Candidates() {
                     ? "N/A"
                     : `${Number(candidate.final_score).toFixed(2)}%`}
                 </h3>
-                <small className="text-muted">
+
+                <small className="text-muted d-block mb-3">
                   Final Match Score
                 </small>
+
+                <button
+                  className="btn btn-outline-primary btn-sm"
+                  onClick={() =>
+                    navigate(`/candidates/${candidate.candidate_id}`)
+                  }
+                >
+                  <i className="bi bi-person-lines-fill me-2"></i>
+                  View Profile
+                </button>
               </div>
             </div>
 

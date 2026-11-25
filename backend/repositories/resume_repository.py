@@ -198,3 +198,55 @@ def create_candidate_and_chunks(
             cursor.close()
 
         connection.close()
+
+
+
+def get_candidate_by_id(candidate_id: int):
+    connection = get_db_connection()
+    cursor = None
+
+    try:
+        cursor = connection.cursor()
+
+        sql = """
+            SELECT
+                candidate_id,
+                job_id,
+                resume_filename,
+                candidate_name,
+                email,
+                phone,
+                extracted_experience,
+                extracted_skills,
+                education,
+                projects,
+                uploaded_at
+            FROM candidates
+            WHERE candidate_id = %s;
+        """
+
+        cursor.execute(sql, (candidate_id,))
+        row = cursor.fetchone()
+
+        if row is None:
+            return None
+
+        return {
+            "candidate_id": row[0],
+            "job_id": row[1],
+            "resume_filename": row[2],
+            "candidate_name": row[3],
+            "email": row[4],
+            "phone": row[5],
+            "experience_years": float(row[6]) if row[6] is not None else None,
+            "skills": row[7] or [],
+            "education": row[8] or [],
+            "projects": row[9] or [],
+            "uploaded_at": row[10]
+        }
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        connection.close()
