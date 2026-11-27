@@ -1,3 +1,5 @@
+from backend.schemas.candidate_decision_schema import CandidateDecisionRequest
+from backend.repositories.resume_repository import update_candidate_decision
 from fastapi.middleware.cors import CORSMiddleware
 from backend.services.batch_evaluator import evaluate_all_candidates
 from typing import List
@@ -22,6 +24,9 @@ from backend.repositories.resume_repository import (
     create_candidate_and_chunks
 )
 from backend.config.database import get_db_connection
+import uuid
+
+from backend.schemas.job_schema import JobCreateRequest
 
 # --------------------------------
 # 1. Initialize FastAPI
@@ -460,3 +465,107 @@ def get_candidate(candidate_id: int):
         )
 
     return candidate
+
+
+
+
+
+@app.post("/jobs", status_code=201)
+def create_job(request: JobCreateRequest):
+    connection = get_db_connection()
+    cursor = None
+
+    try:
+        cursor = connection.cursor()
+
+        # Generate a unique Job ID
+        job_id = f"JOB-{uuid.uuid4().hex[:8].upper()}"
+
+        sql = """
+            INSERT INTO jobs (
+                job_id,
+                title,
+                description,
+                required_skills,
+                preferred_skills,
+                minimum_experience
+            )
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING
+                job_id,
+                title,
+                description,
+                required_skills,
+                preferred_skills,
+                minimum_experience,
+                created_at;
+        """
+
+        cursor.execute(
+            sql,
+            (
+                job_id,
+                request.title,
+                request.description,
+                request.required_skills,
+                request.preferred_skills,
+                request.minimum_experience
+            )
+        )
+
+        row = cursor.fetchone()
+        connection.commit()
+
+        return {
+            "message": "Job created successfully",
+            "job": {
+                "job_id": row[0],
+                "title": row[1],
+                "description": row[2],
+                "required_skills": row[3] or [],
+                "preferred_skills": row[4] or [],
+                "minimum_experience": (
+                    float(row[5]) if row[5] is not None else None
+                ),
+                "created_at": row[6]
+            }
+        }
+
+    except Exception:
+        connection.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to create job"
+        )
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        connection.close()
+
+
+@app.put("/candidates/{candidate_id}/decision")
+def update_candidate_review(
+    candidate_id: int,
+    request: CandidateDecisionRequest
+):
+    result = update_candidate_decision(
+        candidate_id=candidate_id,
+        review_status=request.review_status,
+        recruiter_notes=request.recruiter_notes
+    )
+
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Candidate not found"
+        )
+
+    return {
+        "message": "Candidate decision updated successfully",
+        "candidate_id": result[0],
+        "review_status": result[1],
+        "recruiter_notes": result[2],
+        "reviewed_at": result[3]
+    }

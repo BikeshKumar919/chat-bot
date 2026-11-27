@@ -22,6 +22,7 @@ def rank_candidates_by_similarity(search_results: list) -> list:
                 "skills": result.get("skills") or [],
                 "education": result.get("education") or [],
                 "projects": result.get("projects") or [],
+                "review_status": result.get("review_status", "PENDING"),
 
                 # Semantic search information
                 "best_similarity": similarity,

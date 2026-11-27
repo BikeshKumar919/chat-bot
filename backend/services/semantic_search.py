@@ -33,6 +33,7 @@ def search_resume_chunks(
                 c.extracted_skills,
                 c.education,
                 c.projects,
+                c.review_status,
                 rc.chunk_index,
                 rc.chunk_text,
                 rc.embedding <=> %s AS distance
@@ -71,9 +72,10 @@ def search_resume_chunks(
                 "skills": row[5] or [],
                 "education": row[6] or [],
                 "projects": row[7] or [],
-                "chunk_index": row[8],
-                "chunk_text": row[9],
-                "distance": float(row[10])
+                "review_status": row[8],
+                "chunk_index": row[9],
+                "chunk_text": row[10],
+                "distance": float(row[11])
             })
 
         return matches

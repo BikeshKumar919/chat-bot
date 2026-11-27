@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import api from "../services/api";
 
@@ -5,6 +6,18 @@ function Jobs() {
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [success, setSuccess] = useState("");
+
+  const [formData, setFormData] = useState({
+    title: "",
+    description: "",
+    required_skills: "",
+    preferred_skills: "",
+    minimum_experience: ""
+  });
 
   useEffect(() => {
     fetchJobs();
@@ -14,6 +27,7 @@ function Jobs() {
     try {
       const response = await api.get("/jobs");
       setJobs(response.data.jobs);
+      setError("");
     } catch (err) {
       console.error("Failed to fetch jobs:", err);
       setError("Unable to load jobs. Please try again.");
@@ -22,72 +36,260 @@ function Jobs() {
     }
   };
 
-  if (loading) {
-    return <p>Loading jobs...</p>;
-  }
+  const handleChange = (e) => {
+    const { name, value } = e.target;
 
-  if (error) {
-    return <p className="text-danger">{error}</p>;
-  }
+    setFormData((previous) => ({
+      ...previous,
+      [name]: value
+    }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    setSaving(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      const payload = {
+        title: formData.title.trim(),
+        description: formData.description.trim(),
+        required_skills: formData.required_skills
+          .split(",")
+          .map((skill) => skill.trim())
+          .filter(Boolean),
+        preferred_skills: formData.preferred_skills
+          .split(",")
+          .map((skill) => skill.trim())
+          .filter(Boolean),
+        minimum_experience:
+          formData.minimum_experience === ""
+            ? null
+            : Number(formData.minimum_experience)
+      };
+
+      const response = await api.post("/jobs", payload);
+
+      setSuccess(
+        `Job "${response.data.job.title}" created successfully!`
+      );
+
+      setFormData({
+        title: "",
+        description: "",
+        required_skills: "",
+        preferred_skills: "",
+        minimum_experience: ""
+      });
+
+      setShowForm(false);
+      await fetchJobs();
+
+    } catch (err) {
+      console.error("Failed to create job:", err);
+      setError(
+        err.response?.data?.detail || "Unable to create job."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="container-fluid">
-      <h2 className="mb-4">Jobs</h2>
 
-      <p className="text-muted">
-        Total Jobs: {jobs.length}
-      </p>
+      <div className="d-flex justify-content-between align-items-center mb-4">
+        <div>
+          <h2>Jobs</h2>
+          <p className="text-muted mb-0">
+            Total Jobs: {jobs.length}
+          </p>
+        </div>
 
-      <div className="row">
-        {jobs.map((job) => (
-          <div className="col-md-6 col-lg-4 mb-4" key={job.job_id}>
-            <div className="card h-100 shadow-sm">
-              <div className="card-body">
-                <h5 className="card-title">
-                  {job.title}
-                </h5>
-
-                <p className="text-muted small">
-                  {job.job_id}
-                </p>
-
-                <p>{job.description}</p>
-
-                <h6>Required Skills</h6>
-
-                {job.required_skills.map((skill) => (
-                  <span
-                    className="badge bg-primary me-2 mb-2"
-                    key={skill}
-                  >
-                    {skill}
-                  </span>
-                ))}
-
-                <h6 className="mt-3">Preferred Skills</h6>
-
-                {job.preferred_skills.map((skill) => (
-                  <span
-                    className="badge bg-secondary me-2 mb-2"
-                    key={skill}
-                  >
-                    {skill}
-                  </span>
-                ))}
-
-                <p className="mt-3 mb-0">
-                  <strong>Experience:</strong>{" "}
-                  {job.minimum_experience ?? "Not specified"} years
-                </p>
-              </div>
-            </div>
-          </div>
-        ))}
+        <button
+          className="btn btn-primary"
+          onClick={() => {
+            setShowForm(!showForm);
+            setSuccess("");
+            setError("");
+          }}
+        >
+          {showForm ? "Cancel" : "+ Add New Job"}
+        </button>
       </div>
 
-      {jobs.length === 0 && (
-        <p>No jobs found.</p>
+      {success && (
+        <div className="alert alert-success">
+          {success}
+        </div>
       )}
+
+      {error && (
+        <div className="alert alert-danger">
+          {error}
+        </div>
+      )}
+
+      {showForm && (
+        <div className="card shadow-sm mb-4">
+          <div className="card-body">
+            <h5 className="mb-3">Create New Job</h5>
+
+            <form onSubmit={handleSubmit}>
+
+              <div className="mb-3">
+                <label className="form-label">Job Title</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  name="title"
+                  value={formData.title}
+                  onChange={handleChange}
+                  placeholder="e.g. Java Backend Developer"
+                  minLength={2}
+                  maxLength={255}
+                  required
+                />
+              </div>
+
+              <div className="mb-3">
+                <label className="form-label">Job Description</label>
+                <textarea
+                  className="form-control"
+                  name="description"
+                  value={formData.description}
+                  onChange={handleChange}
+                  rows="4"
+                  placeholder="Describe the job responsibilities and requirements..."
+                  minLength={10}
+                  required
+                />
+              </div>
+
+              <div className="mb-3">
+                <label className="form-label">Required Skills</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  name="required_skills"
+                  value={formData.required_skills}
+                  onChange={handleChange}
+                  placeholder="Python, FastAPI, REST APIs"
+                />
+                <small className="text-muted">
+                  Separate skills using commas.
+                </small>
+              </div>
+
+              <div className="mb-3">
+                <label className="form-label">Preferred Skills</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  name="preferred_skills"
+                  value={formData.preferred_skills}
+                  onChange={handleChange}
+                  placeholder="Docker, PostgreSQL, Redis"
+                />
+                <small className="text-muted">
+                  Separate skills using commas.
+                </small>
+              </div>
+
+              <div className="mb-3">
+                <label className="form-label">
+                  Minimum Experience (Years)
+                </label>
+                <input
+                  type="number"
+                  className="form-control"
+                  name="minimum_experience"
+                  value={formData.minimum_experience}
+                  onChange={handleChange}
+                  min="0"
+                  max="99.9"
+                  step="0.1"
+                  placeholder="e.g. 3"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-success"
+                disabled={saving}
+              >
+                {saving ? "Creating..." : "Create Job"}
+              </button>
+
+            </form>
+          </div>
+        </div>
+      )}
+
+      {loading ? (
+        <p>Loading jobs...</p>
+      ) : (
+        <>
+          <div className="row">
+            {jobs.map((job) => (
+              <div
+                className="col-md-6 col-lg-4 mb-4"
+                key={job.job_id}
+              >
+                <div className="card h-100 shadow-sm">
+                  <div className="card-body">
+
+                    <h5 className="card-title">
+                      {job.title}
+                    </h5>
+
+                    <p className="text-muted small">
+                      {job.job_id}
+                    </p>
+
+                    <p>{job.description}</p>
+
+                    <h6>Required Skills</h6>
+
+                    {(job.required_skills || []).map((skill) => (
+                      <span
+                        className="badge bg-primary me-2 mb-2"
+                        key={skill}
+                      >
+                        {skill}
+                      </span>
+                    ))}
+
+                    <h6 className="mt-3">Preferred Skills</h6>
+
+                    {(job.preferred_skills || []).map((skill) => (
+                      <span
+                        className="badge bg-secondary me-2 mb-2"
+                        key={skill}
+                      >
+                        {skill}
+                      </span>
+                    ))}
+
+                    <p className="mt-3 mb-0">
+                      <strong>Experience:</strong>{" "}
+                      {job.minimum_experience ?? "Not specified"} years
+                    </p>
+
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {jobs.length === 0 && (
+            <p>No jobs found.</p>
+          )}
+        </>
+      )}
+
     </div>
   );
 }

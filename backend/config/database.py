@@ -4,7 +4,7 @@ import psycopg2
 
 def get_db_connection():
     connection = psycopg2.connect(
-        host="localhost",
+        host="127.0.0.1",
         port=5433,
         database="resume_screening",
         user="resume_user",

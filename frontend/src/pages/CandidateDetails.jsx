@@ -1,7 +1,10 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { getCandidateById } from "../services/candidateService";
+import {
+  getCandidateById,
+  updateCandidateDecision
+} from "../services/candidateService";
 
 function CandidateDetails() {
   const { candidateId } = useParams();
@@ -10,12 +13,23 @@ function CandidateDetails() {
   const [candidate, setCandidate] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [reviewStatus, setReviewStatus] = useState("PENDING");
+  const [recruiterNotes, setRecruiterNotes] = useState("");
+  const [savingDecision, setSavingDecision] = useState(false);
+  const [decisionMessage, setDecisionMessage] = useState("");
+  const [decisionError, setDecisionError] = useState("");
 
   useEffect(() => {
     const fetchCandidate = async () => {
+      setLoading(true);
+      setError("");
+
       try {
         const data = await getCandidateById(candidateId);
+
         setCandidate(data);
+        setReviewStatus(data.review_status || "PENDING");
+        setRecruiterNotes(data.recruiter_notes || "");
       } catch (err) {
         console.error(err);
         setError(
@@ -29,87 +43,268 @@ function CandidateDetails() {
     fetchCandidate();
   }, [candidateId]);
 
+
+const handleSaveDecision = async () => {
+  setSavingDecision(true);
+  setDecisionMessage("");
+  setDecisionError("");
+
+  try {
+    const result = await updateCandidateDecision(
+      candidateId,
+      {
+        review_status: reviewStatus,
+        recruiter_notes: recruiterNotes
+      }
+    );
+
+    setCandidate((previous) => ({
+      ...previous,
+      review_status: result.review_status,
+      recruiter_notes: result.recruiter_notes,
+      reviewed_at: result.reviewed_at
+    }));
+
+    setDecisionMessage("Recruiter decision saved successfully.");
+  } catch (err) {
+    console.error(err);
+
+    setDecisionError(
+      err.response?.data?.detail ||
+      "Unable to save recruiter decision."
+    );
+  } finally {
+    setSavingDecision(false);
+  }
+};
+
+
+
   if (loading) {
-    return <p>Loading candidate profile...</p>;
+    return (
+      <div className="candidate-profile-loading">
+        <div className="spinner-border text-primary" />
+        <p>Loading candidate profile...</p>
+      </div>
+    );
   }
 
   if (error) {
     return (
       <div className="alert alert-danger">
         {error}
+        <button
+          className="btn btn-outline-danger btn-sm ms-3"
+          onClick={() => navigate(-1)}
+        >
+          Go Back
+        </button>
       </div>
     );
   }
 
   if (!candidate) return null;
 
-  return (
-    <div className="container-fluid">
+  const skills = candidate.skills || [];
+  const education = candidate.education || [];
+  const projects = candidate.projects || [];
 
+  return (
+    <div className="container-fluid candidate-details-page">
+
+      {/* Back navigation */}
       <button
-        className="btn btn-outline-secondary mb-4"
+        className="btn btn-outline-secondary candidate-back-button mb-4"
         onClick={() => navigate(-1)}
       >
         <i className="bi bi-arrow-left me-2"></i>
-        Back
+        Back to Candidates
       </button>
+{/* Recruiter Decision */}
+<div className="candidate-detail-card mb-4">
+  <div className="candidate-detail-heading">
+    <div className="detail-heading-icon blue">
+      <i className="bi bi-clipboard-check"></i>
+    </div>
 
-      {/* Candidate header */}
-      <div className="card border-0 shadow-sm mb-4">
-        <div className="card-body p-4">
+    <div>
+      <h5>Recruiter Decision</h5>
+      <p>Review the candidate and record your decision.</p>
+    </div>
 
-          <div className="d-flex align-items-center gap-3">
-            <div className="candidate-avatar">
-              <i className="bi bi-person-fill"></i>
-            </div>
+    <span className={`badge ${
+      reviewStatus === "SHORTLISTED"
+        ? "bg-success"
+        : reviewStatus === "REJECTED"
+        ? "bg-danger"
+        : reviewStatus === "ON_HOLD"
+        ? "bg-warning text-dark"
+        : "bg-secondary"
+    }`}>
+      {reviewStatus.replace("_", " ")}
+    </span>
+  </div>
 
-            <div>
-              <h3 className="fw-bold mb-1">
-                {candidate.candidate_name ||
-                  `Candidate #${candidate.candidate_id}`}
-              </h3>
+  <hr />
 
-              <p className="text-muted mb-0">
-                {candidate.resume_filename}
-              </p>
-            </div>
+  <div className="mb-3">
+    <label className="form-label fw-semibold">
+      Review Status
+    </label>
+
+    <select
+      className="form-select"
+      value={reviewStatus}
+      onChange={(e) => setReviewStatus(e.target.value)}
+    >
+      <option value="PENDING">Pending</option>
+      <option value="SHORTLISTED">Shortlisted</option>
+      <option value="REJECTED">Rejected</option>
+      <option value="ON_HOLD">On Hold</option>
+    </select>
+  </div>
+
+  <div className="mb-3">
+    <label className="form-label fw-semibold">
+      Recruiter Notes
+    </label>
+
+    <textarea
+      className="form-control"
+      rows="4"
+      maxLength="2000"
+      placeholder="Add interview feedback, strengths, concerns, or other observations..."
+      value={recruiterNotes}
+      onChange={(e) => setRecruiterNotes(e.target.value)}
+    />
+
+    <small className="text-muted">
+      {recruiterNotes.length}/2000 characters
+    </small>
+  </div>
+
+  {decisionMessage && (
+    <div className="alert alert-success">
+      {decisionMessage}
+    </div>
+  )}
+
+  {decisionError && (
+    <div className="alert alert-danger">
+      {decisionError}
+    </div>
+  )}
+
+  <button
+    className="btn btn-primary"
+    onClick={handleSaveDecision}
+    disabled={savingDecision}
+  >
+    {savingDecision ? (
+      <>
+        <span className="spinner-border spinner-border-sm me-2"></span>
+        Saving...
+      </>
+    ) : (
+      <>
+        <i className="bi bi-save me-2"></i>
+        Save Decision
+      </>
+    )}
+  </button>
+
+  {candidate.reviewed_at && (
+    <p className="text-muted mt-3 mb-0">
+      Last reviewed:{" "}
+      {new Date(candidate.reviewed_at).toLocaleString()}
+    </p>
+  )}
+</div>
+      {/* Profile header */}
+      <div className="candidate-profile-banner mb-4">
+        <div className="candidate-profile-main">
+          <div className="candidate-profile-avatar">
+            <i className="bi bi-person-fill"></i>
           </div>
 
-          <hr />
+          <div className="candidate-profile-identity">
+            <span className="candidate-profile-label">
+              CANDIDATE PROFILE
+            </span>
 
-          <div className="row g-3">
-            <div className="col-md-4">
-              <small className="text-muted">Email</small>
-              <p className="fw-semibold mb-0">
-                {candidate.email || "Not available"}
-              </p>
-            </div>
+            <h2>
+              {candidate.candidate_name ||
+                `Candidate #${candidate.candidate_id}`}
+            </h2>
 
-            <div className="col-md-4">
-              <small className="text-muted">Phone</small>
-              <p className="fw-semibold mb-0">
-                {candidate.phone || "Not available"}
-              </p>
-            </div>
+            <p className="candidate-filename">
+              <i className="bi bi-file-earmark-pdf me-2"></i>
+              {candidate.resume_filename || "Resume filename unavailable"}
+            </p>
 
-            <div className="col-md-4">
-              <small className="text-muted">Job ID</small>
-              <p className="fw-semibold mb-0">
-                {candidate.job_id}
-              </p>
-            </div>
+            <span className="candidate-id-badge">
+              Candidate ID: {candidate.candidate_id}
+            </span>
           </div>
+        </div>
 
+        <div className="candidate-job-badge">
+          <i className="bi bi-briefcase me-2"></i>
+          {candidate.job_id}
         </div>
       </div>
 
-      {/* Experience */}
+      {/* Contact information */}
+      <div className="candidate-contact-grid mb-4">
+        <div className="candidate-contact-item">
+          <div className="contact-icon blue">
+            <i className="bi bi-envelope"></i>
+          </div>
+
+          <div>
+            <small>Email Address</small>
+            <p>{candidate.email || "Not available"}</p>
+          </div>
+        </div>
+
+        <div className="candidate-contact-item">
+          <div className="contact-icon green">
+            <i className="bi bi-telephone"></i>
+          </div>
+
+          <div>
+            <small>Phone Number</small>
+            <p>{candidate.phone || "Not available"}</p>
+          </div>
+        </div>
+
+        <div className="candidate-contact-item">
+          <div className="contact-icon purple">
+            <i className="bi bi-calendar-check"></i>
+          </div>
+
+          <div>
+            <small>Resume Uploaded</small>
+            <p>
+              {candidate.uploaded_at
+                ? new Date(candidate.uploaded_at).toLocaleDateString()
+                : "Not available"}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Overview statistics */}
       <div className="row g-3 mb-4">
         <div className="col-md-4">
-          <div className="card border-0 shadow-sm h-100">
-            <div className="card-body">
-              <small className="text-muted">Experience</small>
-              <h3 className="fw-bold text-primary mt-2">
+          <div className="candidate-overview-card">
+            <div className="overview-icon blue">
+              <i className="bi bi-briefcase"></i>
+            </div>
+
+            <div>
+              <small>Total Experience</small>
+              <h3>
                 {candidate.experience_years ?? "N/A"}
                 {candidate.experience_years != null ? " Years" : ""}
               </h3>
@@ -118,110 +313,187 @@ function CandidateDetails() {
         </div>
 
         <div className="col-md-4">
-          <div className="card border-0 shadow-sm h-100">
-            <div className="card-body">
-              <small className="text-muted">Total Skills</small>
-              <h3 className="fw-bold mt-2">
-                {candidate.skills?.length || 0}
-              </h3>
+          <div className="candidate-overview-card">
+            <div className="overview-icon green">
+              <i className="bi bi-stars"></i>
+            </div>
+
+            <div>
+              <small>Total Skills</small>
+              <h3>{skills.length}</h3>
             </div>
           </div>
         </div>
 
         <div className="col-md-4">
-          <div className="card border-0 shadow-sm h-100">
-            <div className="card-body">
-              <small className="text-muted">Projects</small>
-              <h3 className="fw-bold mt-2">
-                {candidate.projects?.length || 0}
-              </h3>
+          <div className="candidate-overview-card">
+            <div className="overview-icon purple">
+              <i className="bi bi-kanban"></i>
+            </div>
+
+            <div>
+              <small>Total Projects</small>
+              <h3>{projects.length}</h3>
             </div>
           </div>
         </div>
       </div>
 
       {/* Skills */}
-      <div className="card border-0 shadow-sm mb-4">
-        <div className="card-body p-4">
-          <h5 className="fw-bold mb-3">Skills</h5>
+      <div className="candidate-detail-card mb-4">
+        <div className="candidate-detail-heading">
+          <div className="detail-heading-icon blue">
+            <i className="bi bi-stars"></i>
+          </div>
 
-          {candidate.skills?.length > 0 ? (
-            candidate.skills.map((skill) => (
-              <span
-                key={skill}
-                className="badge bg-primary-subtle text-primary border me-2 mb-2 p-2"
-              >
+          <div>
+            <h5>Technical Skills</h5>
+            <p>Skills extracted from the candidate's resume.</p>
+          </div>
+
+          <span className="detail-count">{skills.length}</span>
+        </div>
+
+        <hr />
+
+        {skills.length > 0 ? (
+          <div className="candidate-detail-skills">
+            {skills.map((skill) => (
+              <span className="candidate-detail-skill" key={skill}>
                 {skill}
               </span>
-            ))
-          ) : (
-            <p className="text-muted mb-0">No skills available.</p>
-          )}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-muted mb-0">No skills available.</p>
+        )}
       </div>
 
       {/* Education */}
-      <div className="card border-0 shadow-sm mb-4">
-        <div className="card-body p-4">
-          <h5 className="fw-bold mb-3">Education</h5>
+      <div className="candidate-detail-card mb-4">
+        <div className="candidate-detail-heading">
+          <div className="detail-heading-icon green">
+            <i className="bi bi-mortarboard"></i>
+          </div>
 
-          {candidate.education?.length > 0 ? (
-            candidate.education.map((education, index) => (
-              <div key={index} className="border-bottom pb-3 mb-3">
-                <h6>{education.degree || "Degree not available"}</h6>
-                <p className="text-muted mb-1">
-                  {education.institution || "Institution not available"}
-                </p>
-                <small className="text-muted">
-                  Graduation: {education.graduation_year || "Not available"}
-                </small>
-              </div>
-            ))
-          ) : (
-            <p className="text-muted mb-0">
-              No education information available.
-            </p>
-          )}
+          <div>
+            <h5>Education</h5>
+            <p>Academic qualifications and institutions.</p>
+          </div>
+
+          <span className="detail-count">{education.length}</span>
         </div>
+
+        <hr />
+
+        {education.length > 0 ? (
+          <div className="candidate-timeline">
+            {education.map((item, index) => (
+              <div className="candidate-timeline-item" key={index}>
+                <div className="timeline-dot"></div>
+
+                <div>
+                  <h6>{item.degree || "Degree not available"}</h6>
+
+                  <p>{item.institution || "Institution not available"}</p>
+
+                  <small>
+                    Graduation: {item.graduation_year || "Not available"}
+                  </small>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-muted mb-0">
+            No education information available.
+          </p>
+        )}
       </div>
 
       {/* Projects */}
-      <div className="card border-0 shadow-sm mb-4">
-        <div className="card-body p-4">
-          <h5 className="fw-bold mb-3">Projects</h5>
+      <div className="candidate-detail-card mb-4">
+        <div className="candidate-detail-heading">
+          <div className="detail-heading-icon purple">
+            <i className="bi bi-kanban"></i>
+          </div>
 
-          {candidate.projects?.length > 0 ? (
-            candidate.projects.map((project, index) => (
-              <div key={index} className="border-bottom pb-3 mb-3">
-                <h6>{project.name || `Project ${index + 1}`}</h6>
-                <p className="text-muted mb-0">
-                  {project.description}
-                </p>
-              </div>
-            ))
-          ) : (
-            <p className="text-muted mb-0">
-              No project information available.
-            </p>
-          )}
+          <div>
+            <h5>Projects</h5>
+            <p>Projects and experience mentioned in the resume.</p>
+          </div>
+
+          <span className="detail-count">{projects.length}</span>
         </div>
+
+        <hr />
+
+        {projects.length > 0 ? (
+          <div className="row g-3">
+            {projects.map((project, index) => (
+              <div className="col-md-6" key={index}>
+                <div className="candidate-project-card">
+                  <div className="d-flex align-items-center gap-2 mb-2">
+                    <i className="bi bi-folder2-open text-primary fs-5"></i>
+
+                    <h6 className="mb-0">
+                      {project.name || `Project ${index + 1}`}
+                    </h6>
+                  </div>
+
+                  <p>{project.description}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-muted mb-0">
+            No project information available.
+          </p>
+        )}
       </div>
 
-      {/* Upload information */}
-      <div className="card border-0 shadow-sm mb-4">
-        <div className="card-body p-4">
-          <h5 className="fw-bold mb-3">Resume Information</h5>
+      {/* Resume information */}
+      <div className="candidate-detail-card mb-4">
+        <div className="candidate-detail-heading">
+          <div className="detail-heading-icon orange">
+            <i className="bi bi-file-earmark-text"></i>
+          </div>
 
-          <p className="mb-2">
-            <strong>Filename:</strong> {candidate.resume_filename}
-          </p>
+          <div>
+            <h5>Resume Information</h5>
+            <p>Uploaded document details.</p>
+          </div>
+        </div>
 
-          <p className="mb-0">
-            <strong>Uploaded:</strong>{" "}
-            {candidate.uploaded_at
-              ? new Date(candidate.uploaded_at).toLocaleString()
-              : "Not available"}
-          </p>
+        <hr />
+
+        <div className="row g-3">
+          <div className="col-md-6">
+            <small className="text-muted">Resume Filename</small>
+            <p className="fw-semibold mb-0">
+              {candidate.resume_filename || "Not available"}
+            </p>
+          </div>
+
+          <div className="col-md-6">
+            <small className="text-muted">Upload Date</small>
+            <p className="fw-semibold mb-0">
+              {candidate.uploaded_at
+                ? new Date(candidate.uploaded_at).toLocaleString()
+                : "Not available"}
+            </p>
+          </div>
+
+          <div className="col-md-6">
+            <small className="text-muted">Associated Job</small>
+            <p className="fw-semibold mb-0">{candidate.job_id}</p>
+          </div>
+
+          <div className="col-md-6">
+            <small className="text-muted">Candidate ID</small>
+            <p className="fw-semibold mb-0">{candidate.candidate_id}</p>
+          </div>
         </div>
       </div>
 

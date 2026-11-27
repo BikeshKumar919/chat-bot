@@ -12,3 +12,17 @@ export const getCandidateById = async (candidateId) => {
   const response = await api.get(`/candidates/${candidateId}`);
   return response.data;
 };
+
+
+
+export const updateCandidateDecision = async (
+  candidateId,
+  decisionData
+) => {
+  const response = await api.put(
+    `/candidates/${candidateId}/decision`,
+    decisionData
+  );
+
+  return response.data;
+};
