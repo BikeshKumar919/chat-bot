@@ -11,5 +11,5 @@ llm = ChatOpenAI(
     base_url="https://api.groq.com/openai/v1",
     api_key=os.environ["GROQ_API_KEY"],
     temperature=0,
-    max_tokens=1500,
+    max_tokens=4096,
 )

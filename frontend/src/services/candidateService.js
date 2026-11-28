@@ -13,7 +13,16 @@ export const getCandidateById = async (candidateId) => {
   return response.data;
 };
 
+export const evaluateCandidate = async (candidateId, jobId) => {
+  const response = await api.post(
+    `/candidates/${candidateId}/evaluate`,
+    {
+      job_id: jobId
+    }
+  );
 
+  return response.data;
+};
 
 export const updateCandidateDecision = async (
   candidateId,

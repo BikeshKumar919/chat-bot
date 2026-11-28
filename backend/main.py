@@ -1,3 +1,6 @@
+
+from backend.schemas.candidate_evaluation_request_schema import CandidateEvaluationRequest
+from backend.services.candidate_evaluator import evaluate_candidate
 from backend.schemas.candidate_decision_schema import CandidateDecisionRequest
 from backend.repositories.resume_repository import update_candidate_decision
 from fastapi.middleware.cors import CORSMiddleware
@@ -569,3 +572,29 @@ def update_candidate_review(
         "recruiter_notes": result[2],
         "reviewed_at": result[3]
     }
+
+
+@app.post("/candidates/{candidate_id}/evaluate")
+def evaluate_candidate_api(
+    candidate_id: int,
+    request: CandidateEvaluationRequest
+):
+    try:
+        result = evaluate_candidate(
+            candidate_id=candidate_id,
+            job_id=request.job_id
+        )
+
+        return result
+
+    except ValueError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=str(e)
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Candidate evaluation service is temporarily unavailable."
+        )
