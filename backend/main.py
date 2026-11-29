@@ -30,6 +30,7 @@ from backend.config.database import get_db_connection
 import uuid
 
 from backend.schemas.job_schema import JobCreateRequest
+from backend.routers.auth import router as auth_router
 
 # --------------------------------
 # 1. Initialize FastAPI
@@ -40,8 +41,9 @@ app = FastAPI(
     description="Upload and manage candidate resumes",
     version="1.0.0"
 )
+app.include_router(auth_router)
 
-app = FastAPI()
+# app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
