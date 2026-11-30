@@ -184,6 +184,7 @@ def validate_id_token(id_token, expected_nonce):
         algorithms=["RS256"],
         audience=COGNITO_CLIENT_ID,
         issuer=COGNITO_ISSUER,
+        leeway=60,
         options={
             "require": ["exp", "iat", "iss", "aud", "sub", "nonce"]
         }

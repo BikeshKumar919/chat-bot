@@ -32,6 +32,9 @@ from backend.services.session_crypto import encrypt_session_data
 
 from backend.repositories.session_repository import create_session
 
+from fastapi import Depends
+from backend.dependencies.auth import get_current_user
+
 
 load_dotenv()
 
@@ -190,7 +193,20 @@ def auth_callback(
         raise
 
     except Exception:
+        import logging
+        logging.exception("Cognito authentication callback failed")
+
         raise HTTPException(
             status_code=500,
             detail="Unable to complete authentication"
         )
+
+
+@router.get("/me")
+def get_me(
+    current_user: dict = Depends(get_current_user)
+):
+    return {
+        "authenticated": True,
+        "user": current_user
+    }

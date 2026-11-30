@@ -1,4 +1,5 @@
-
+from fastapi import Depends
+from backend.dependencies.auth import get_current_user
 from backend.schemas.candidate_evaluation_request_schema import CandidateEvaluationRequest
 from backend.services.candidate_evaluator import evaluate_candidate
 from backend.schemas.candidate_decision_schema import CandidateDecisionRequest
@@ -138,7 +139,10 @@ def health_check():
 # --------------------------------
 
 
-@app.post("/resumes/upload")
+@app.post(
+    "/resumes/upload",
+    dependencies=[Depends(get_current_user)]
+)
 async def upload_resumes(
     job_id: str = Form(...),
     files: List[UploadFile] = File(...)
@@ -248,7 +252,10 @@ async def upload_resumes(
 
 
 
-@app.post("/resumes/extract")
+@app.post(
+    "/resumes/extract",
+    dependencies=[Depends(get_current_user)]
+)
 async def extract_resumes():
 
     results = []
@@ -305,7 +312,10 @@ class JobDescriptionRequest(BaseModel):
     job_description: str
 
 
-@app.post("/jobs/analyze")
+@app.post(
+    "/jobs/analyze",
+    dependencies=[Depends(get_current_user)]
+)
 async def analyze_job(request: JobDescriptionRequest):
 
     try:
@@ -324,7 +334,10 @@ async def analyze_job(request: JobDescriptionRequest):
             detail=str(error)
         )
 
-@app.post("/candidates/evaluate")
+@app.post(
+    "/candidates/evaluate",
+    dependencies=[Depends(get_current_user)]
+)
 async def evaluate_candidates(request: JobDescriptionRequest):
 
     try:
@@ -354,8 +367,10 @@ async def evaluate_candidates(request: JobDescriptionRequest):
 class CandidateSearchRequest(BaseModel):
     job_id: str
     
-
-@app.post("/candidates/search")
+@app.post(
+    "/candidates/search",
+    dependencies=[Depends(get_current_user)]
+)
 def search_candidates(request: CandidateSearchRequest):
 
     results = search_and_rank_candidates(
@@ -366,7 +381,10 @@ def search_candidates(request: CandidateSearchRequest):
 
 
 
-@app.get("/jobs")
+@app.get(
+    "/jobs",
+    dependencies=[Depends(get_current_user)]
+)
 def get_all_jobs():
 
     connection = get_db_connection()
@@ -422,7 +440,10 @@ def get_all_jobs():
 
 
 
-@app.get("/dashboard/stats")
+@app.get(
+    "/dashboard/stats",
+    dependencies=[Depends(get_current_user)]
+)
 def get_dashboard_stats():
     connection = get_db_connection()
     cursor = None
@@ -458,7 +479,10 @@ def get_dashboard_stats():
         connection.close()
 
 
-@app.get("/candidates/{candidate_id}")
+@app.get(
+    "/candidates/{candidate_id}",
+    dependencies=[Depends(get_current_user)]
+)
 def get_candidate(candidate_id: int):
 
     candidate = get_candidate_by_id(candidate_id)
@@ -475,7 +499,7 @@ def get_candidate(candidate_id: int):
 
 
 
-@app.post("/jobs", status_code=201)
+@app.post("/jobs",dependencies=[Depends(get_current_user)], status_code=201)
 def create_job(request: JobCreateRequest):
     connection = get_db_connection()
     cursor = None
@@ -550,7 +574,10 @@ def create_job(request: JobCreateRequest):
         connection.close()
 
 
-@app.put("/candidates/{candidate_id}/decision")
+@app.put(
+    "/candidates/{candidate_id}/decision",
+    dependencies=[Depends(get_current_user)]
+)
 def update_candidate_review(
     candidate_id: int,
     request: CandidateDecisionRequest
@@ -576,7 +603,10 @@ def update_candidate_review(
     }
 
 
-@app.post("/candidates/{candidate_id}/evaluate")
+@app.post(
+    "/candidates/{candidate_id}/evaluate",
+    dependencies=[Depends(get_current_user)]
+)
 def evaluate_candidate_api(
     candidate_id: int,
     request: CandidateEvaluationRequest
