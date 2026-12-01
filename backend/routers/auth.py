@@ -1,4 +1,6 @@
-
+from backend.services.session_crypto import decrypt_session_data
+from backend.dependencies.auth import get_current_user
+from backend.repositories.session_repository import get_session
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import RedirectResponse
 
@@ -148,11 +150,13 @@ def auth_callback(
             session_id.encode("utf-8")
         ).hexdigest()
 
+        csrf_token = secrets.token_urlsafe(32)
         # Step 6: Encrypt all Cognito tokens
         token_data = {
             "id_token": tokens["id_token"],
             "access_token": tokens["access_token"],
-            "refresh_token": tokens.get("refresh_token")
+            "refresh_token": tokens.get("refresh_token"),
+            "csrf_token": csrf_token
         }
 
         encrypted_token_data = encrypt_session_data(token_data)
@@ -209,4 +213,33 @@ def get_me(
     return {
         "authenticated": True,
         "user": current_user
+    }
+
+
+@router.get("/csrf")
+def get_csrf_token(
+    current_user: dict = Depends(get_current_user)
+):
+    session = get_session(current_user["session_id_hash"])
+
+    if session is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired session"
+        )
+
+    token_data = decrypt_session_data(
+        session["token_data_encrypted"]
+    )
+
+    csrf_token = token_data.get("csrf_token")
+
+    if not csrf_token:
+        raise HTTPException(
+            status_code=403,
+            detail="CSRF token not found"
+        )
+
+    return {
+        "csrf_token": csrf_token
     }
