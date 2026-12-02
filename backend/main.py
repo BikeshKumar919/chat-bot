@@ -1,5 +1,8 @@
 from fastapi import Depends
-from backend.dependencies.auth import get_current_user
+from backend.dependencies.auth import (
+    get_current_user,
+    verify_csrf_token
+)
 from backend.schemas.candidate_evaluation_request_schema import CandidateEvaluationRequest
 from backend.services.candidate_evaluator import evaluate_candidate
 from backend.schemas.candidate_decision_schema import CandidateDecisionRequest
@@ -141,7 +144,7 @@ def health_check():
 
 @app.post(
     "/resumes/upload",
-    dependencies=[Depends(get_current_user)]
+    dependencies=[Depends(verify_csrf_token)]
 )
 async def upload_resumes(
     job_id: str = Form(...),
@@ -254,7 +257,7 @@ async def upload_resumes(
 
 @app.post(
     "/resumes/extract",
-    dependencies=[Depends(get_current_user)]
+    dependencies=[Depends(verify_csrf_token)]
 )
 async def extract_resumes():
 
@@ -314,7 +317,7 @@ class JobDescriptionRequest(BaseModel):
 
 @app.post(
     "/jobs/analyze",
-    dependencies=[Depends(get_current_user)]
+    dependencies=[Depends(verify_csrf_token)]
 )
 async def analyze_job(request: JobDescriptionRequest):
 
@@ -336,7 +339,7 @@ async def analyze_job(request: JobDescriptionRequest):
 
 @app.post(
     "/candidates/evaluate",
-    dependencies=[Depends(get_current_user)]
+    dependencies=[Depends(verify_csrf_token)]
 )
 async def evaluate_candidates(request: JobDescriptionRequest):
 
@@ -369,7 +372,7 @@ class CandidateSearchRequest(BaseModel):
     
 @app.post(
     "/candidates/search",
-    dependencies=[Depends(get_current_user)]
+    dependencies=[Depends(verify_csrf_token)]
 )
 def search_candidates(request: CandidateSearchRequest):
 
@@ -499,7 +502,7 @@ def get_candidate(candidate_id: int):
 
 
 
-@app.post("/jobs",dependencies=[Depends(get_current_user)], status_code=201)
+@app.post("/jobs",dependencies=[Depends(verify_csrf_token)], status_code=201)
 def create_job(request: JobCreateRequest):
     connection = get_db_connection()
     cursor = None
@@ -576,7 +579,7 @@ def create_job(request: JobCreateRequest):
 
 @app.put(
     "/candidates/{candidate_id}/decision",
-    dependencies=[Depends(get_current_user)]
+    dependencies=[Depends(verify_csrf_token)]
 )
 def update_candidate_review(
     candidate_id: int,
@@ -605,7 +608,7 @@ def update_candidate_review(
 
 @app.post(
     "/candidates/{candidate_id}/evaluate",
-    dependencies=[Depends(get_current_user)]
+    dependencies=[Depends(verify_csrf_token)]
 )
 def evaluate_candidate_api(
     candidate_id: int,

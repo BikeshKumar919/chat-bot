@@ -1865,3 +1865,23 @@ body {
     white-space: normal;
   }
 }
+
+
+.sidebar .logout-item {
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar .logout-item:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.sidebar .logout-item:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

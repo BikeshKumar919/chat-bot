@@ -1,3 +1,10 @@
+from fastapi import Depends, HTTPException, Response
+from backend.dependencies.auth import (
+    get_current_user,
+    verify_csrf_token
+)
+from backend.repositories.session_repository import delete_session
+
 from backend.services.session_crypto import decrypt_session_data
 from backend.dependencies.auth import get_current_user
 from backend.repositories.session_repository import get_session
@@ -242,4 +249,29 @@ def get_csrf_token(
 
     return {
         "csrf_token": csrf_token
+    }
+
+
+
+
+
+@router.post("/logout")
+def logout(
+    response: Response,
+    current_user: dict = Depends(verify_csrf_token)
+):
+    # 1. Delete the server-side session
+    delete_session(current_user["session_id_hash"])
+
+    # 2. Clear the browser session cookie
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        secure=SESSION_COOKIE_SECURE,
+        samesite=SESSION_COOKIE_SAMESITE
+    )
+
+    return {
+        "message": "Logged out successfully"
     }

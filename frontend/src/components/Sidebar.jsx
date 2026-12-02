@@ -1,7 +1,27 @@
 
-import { NavLink } from 'react-router-dom'
+import { NavLink } from "react-router-dom";
+import { useState } from "react";
+import { logout } from "../services/authService";
 
 function Sidebar() {
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    try {
+      setLoggingOut(true);
+
+      await logout();
+
+      // Redirect to Cognito login.
+      window.location.href = "http://localhost:8000/auth/login";
+
+    } catch (error) {
+      console.error("Logout failed:", error);
+      alert("Unable to logout. Please try again.");
+      setLoggingOut(false);
+    }
+  };
+
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -31,9 +51,19 @@ function Sidebar() {
           <i className="bi bi-cloud-upload"></i>
           Upload Resumes
         </NavLink>
+
+        <button
+          type="button"
+          className="menu-item logout-item"
+          onClick={handleLogout}
+          disabled={loggingOut}
+        >
+          <i className="bi bi-box-arrow-right"></i>
+          {loggingOut ? "Logging out..." : "Logout"}
+        </button>
       </nav>
     </aside>
-  )
+  );
 }
 
-export default Sidebar
+export default Sidebar;

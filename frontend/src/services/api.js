@@ -9,14 +9,20 @@ const api = axios.create({
   }
 });
 
-// Handle authentication failures globally
+// Store CSRF token in memory, not localStorage.
+let csrfToken = null;
+let csrfTokenPromise = null;
+
+export const clearCsrfToken = () => {
+  csrfToken = null;
+  csrfTokenPromise = null;
+};
+
+// Handle authentication failures globally.
 api.interceptors.response.use(
   (response) => response,
-
   (error) => {
     if (error.response?.status === 401) {
-
-      // Avoid repeatedly redirecting if already on the login flow
       const currentPath = window.location.pathname;
 
       if (
@@ -30,5 +36,42 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+// Attach CSRF token to state-changing requests.
+api.interceptors.request.use(async (config) => {
+  const method = (config.method || "get").toLowerCase();
+
+  const requiresCsrf = [
+    "post",
+    "put",
+    "patch",
+    "delete"
+  ].includes(method);
+
+  if (!requiresCsrf) {
+    return config;
+  }
+
+  // Fetch the token only once and reuse it.
+  if (!csrfToken) {
+    if (!csrfTokenPromise) {
+      csrfTokenPromise = api
+        .get("/auth/csrf")
+        .then((response) => {
+          csrfToken = response.data.csrf_token;
+          return csrfToken;
+        })
+        .finally(() => {
+          csrfTokenPromise = null;
+        });
+    }
+
+    await csrfTokenPromise;
+  }
+
+  config.headers["X-CSRF-Token"] = csrfToken;
+
+  return config;
+});
 
 export default api;
