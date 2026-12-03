@@ -46,5 +46,6 @@ class CandidateEvaluation(BaseModel):
     )
 
     evaluation_limitations: list[str] = Field(
-        description="Limitations caused by missing or insufficient information"
-    )
+    default_factory=list,
+    description="Limitations caused by missing or insufficient information"
+)

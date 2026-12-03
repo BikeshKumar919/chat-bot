@@ -1,3 +1,4 @@
+from urllib.parse import urlencode
 from fastapi import Depends, HTTPException, Response
 from backend.dependencies.auth import (
     get_current_user,
@@ -66,7 +67,11 @@ SESSION_COOKIE_SAMESITE = os.getenv(
 SESSION_MAX_AGE_SECONDS = int(
     os.getenv("SESSION_MAX_AGE_SECONDS", "1800")
 )
+COGNITO_DOMAIN = os.getenv("COGNITO_DOMAIN")
 
+COGNITO_CLIENT_ID = os.getenv("COGNITO_CLIENT_ID")
+
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -255,15 +260,16 @@ def get_csrf_token(
 
 
 
+
 @router.post("/logout")
 def logout(
     response: Response,
     current_user: dict = Depends(verify_csrf_token)
 ):
-    # 1. Delete the server-side session
+    # 1. Delete the application session from PostgreSQL
     delete_session(current_user["session_id_hash"])
 
-    # 2. Clear the browser session cookie
+    # 2. Clear the application session cookie
     response.delete_cookie(
         key=SESSION_COOKIE_NAME,
         path="/",
@@ -272,6 +278,17 @@ def logout(
         samesite=SESSION_COOKIE_SAMESITE
     )
 
+    # 3. Construct Cognito logout URL
+    cognito_logout_url = (
+        f"{COGNITO_DOMAIN.rstrip('/')}/logout?"
+        + urlencode({
+            "client_id": COGNITO_CLIENT_ID,
+            "logout_uri": "http://localhost:8000/auth/login"
+        })
+    )
+
     return {
-        "message": "Logged out successfully"
+        "message": "Logged out successfully",
+        "cognito_logout_url": cognito_logout_url
     }
+

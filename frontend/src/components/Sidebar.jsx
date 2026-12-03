@@ -6,21 +6,24 @@ import { logout } from "../services/authService";
 function Sidebar() {
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const handleLogout = async () => {
-    try {
-      setLoggingOut(true);
+const handleLogout = async () => {
+  try {
+    setLoggingOut(true);
 
-      await logout();
+    const result = await logout();
 
-      // Redirect to Cognito login.
-      window.location.href = "http://localhost:8000/auth/login";
+    // Clear local CSRF token inside authService.js
+    // and redirect to Cognito logout.
+    window.location.replace(result.cognito_logout_url);
 
-    } catch (error) {
-      console.error("Logout failed:", error);
-      alert("Unable to logout. Please try again.");
-      setLoggingOut(false);
-    }
-  };
+  } catch (error) {
+    console.error("Logout failed:", error);
+    console.error("Response:", error.response?.data);
+
+    alert("Unable to logout. Please try again.");
+    setLoggingOut(false);
+  }
+};
 
   return (
     <aside className="sidebar">
