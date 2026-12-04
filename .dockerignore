@@ -1,0 +1,38 @@
+
+# Python virtual environment
+.venv/
+venv/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Git history
+.git/
+.gitignore
+
+# Frontend - deployed separately
+frontend/
+
+# Local experiments and vector stores
+vector_store/
+documents/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Test files
+test_*.py
+
+# IDE files
+.vscode/
+.idea/
+
+# Local uploads - use external storage in production
+backend/uploads/*
+
+# OS files
+.DS_Store
+Thumbs.db
