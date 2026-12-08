@@ -1,19 +1,19 @@
 from backend.services.llm_service import llm
 from backend.services.candidate_search import get_job_requirements
-from backend.repositories.resume_repository import get_candidate_by_id
+from backend.repositories.resume_repository import get_application_by_id
 from backend.config.database import get_db_connection
 from pgvector.psycopg2 import register_vector
 from backend.schemas.candidate_evaluation_schema import CandidateEvaluation
 from backend.services.embedding_service import generate_embeddings
 
-def get_candidate_resume_chunks(
-    candidate_id,
-    job_id,
-    query,
-    limit=8
+
+def get_application_resume_chunks(
+    application_id: int,
+    query: str,
+    limit: int = 8
 ):
     """
-    Retrieve the most relevant resume chunks
+    Retrieve the most relevant resume chunks for an application
     using pgvector cosine distance.
     """
 
@@ -32,8 +32,7 @@ def get_candidate_resume_chunks(
                 chunk_text,
                 embedding <=> %s AS distance
             FROM resume_chunks
-            WHERE candidate_id = %s
-              AND job_id = %s
+            WHERE application_id = %s
             ORDER BY embedding <=> %s
             LIMIT %s;
         """
@@ -42,8 +41,7 @@ def get_candidate_resume_chunks(
             sql,
             (
                 query_embedding,
-                candidate_id,
-                job_id,
+                application_id,
                 query_embedding,
                 limit
             )
@@ -65,6 +63,7 @@ def get_candidate_resume_chunks(
             cursor.close()
 
         connection.close()
+
 
 
 def validate_evaluation_evidence(evaluation, chunks):
@@ -120,30 +119,23 @@ def validate_evaluation_evidence(evaluation, chunks):
 
     return evaluation_data
 
-def evaluate_candidate(candidate_id: int, job_id: str):
+def evaluate_candidate(application_id: int):
 
-    # 1. Retrieve job requirements
+    # 1. Retrieve application and candidate information
+    application = get_application_by_id(application_id)
+
+    if not application:
+        raise ValueError("Application not found")
+
+    # 2. Retrieve job requirements using the application's job ID
+    job_id = application["job_id"]
+
     job = get_job_requirements(job_id)
 
     if not job:
         raise ValueError("Job not found")
 
-    # 2. Retrieve candidate profile
-    candidate = get_candidate_by_id(candidate_id)
-
-    if not candidate:
-        raise ValueError("Candidate not found")
-
-    if candidate["job_id"] != job_id:
-        raise ValueError(
-            "Candidate does not belong to the selected job"
-        )
-
-    
-
-    
-
-    # 4. Prepare information for the LLM
+    # 3. Prepare information for the LLM
     job_information = {
         "title": job.get("title"),
         "description": job.get("description"),
@@ -153,11 +145,11 @@ def evaluate_candidate(candidate_id: int, job_id: str):
     }
 
     candidate_information = {
-        "candidate_name": candidate.get("candidate_name"),
-        "experience_years": candidate.get("experience_years"),
-        "skills": candidate.get("skills", []),
-        "education": candidate.get("education", []),
-        "projects": candidate.get("projects", [])
+        "candidate_name": application.get("candidate_name"),
+        "experience_years": application.get("experience_years"),
+        "skills": application.get("skills", []),
+        "education": application.get("education", []),
+        "projects": application.get("projects", [])
     }
     # 3. Retrieve resume evidence
     evaluation_query = f"""
@@ -173,9 +165,8 @@ def evaluate_candidate(candidate_id: int, job_id: str):
     {job_information['preferred_skills']}
     """
     
-    chunks = get_candidate_resume_chunks(
-        candidate_id,
-        job_id,
+    chunks = get_application_resume_chunks(
+        application_id,
         evaluation_query,
         limit=8
     )
@@ -340,7 +331,8 @@ QUALITY AND CONSISTENCY RULES:
 )
 
     return {
-        "candidate_id": candidate_id,
-        "job_id": job_id,
-        "evaluation": validated_evaluation
-    }
+    "application_id": application_id,
+    "candidate_id": application["candidate_id"],
+    "job_id": job_id,
+    "evaluation": validated_evaluation
+}

@@ -25,22 +25,25 @@ def search_resume_chunks(
         # Step 3: Search matching chunks and retrieve candidate profiles
         sql = """
             SELECT
+                a.application_id,
                 c.candidate_id,
                 c.candidate_name,
                 c.email,
                 c.phone,
-                c.extracted_experience,
-                c.extracted_skills,
-                c.education,
-                c.projects,
-                c.review_status,
+                a.extracted_experience,
+                a.extracted_skills,
+                a.education,
+                a.projects,
+                a.review_status,
                 rc.chunk_index,
                 rc.chunk_text,
                 rc.embedding <=> %s AS distance
             FROM resume_chunks rc
+            JOIN applications a
+                ON rc.application_id = a.application_id
             JOIN candidates c
-                ON rc.candidate_id = c.candidate_id
-            WHERE rc.job_id = %s
+                ON a.candidate_id = c.candidate_id
+            WHERE a.job_id = %s
             ORDER BY rc.embedding <=> %s
             LIMIT %s;
         """
@@ -62,20 +65,21 @@ def search_resume_chunks(
 
         for row in results:
             matches.append({
-                "candidate_id": row[0],
-                "candidate_name": row[1],
-                "email": row[2],
-                "phone": row[3],
+                "application_id": row[0],
+                "candidate_id": row[1],
+                "candidate_name": row[2],
+                "email": row[3],
+                "phone": row[4],
                 "experience_years": (
-                    float(row[4]) if row[4] is not None else None
+                    float(row[5]) if row[5] is not None else None
                 ),
-                "skills": row[5] or [],
-                "education": row[6] or [],
-                "projects": row[7] or [],
-                "review_status": row[8],
-                "chunk_index": row[9],
-                "chunk_text": row[10],
-                "distance": float(row[11])
+                "skills": row[6] or [],
+                "education": row[7] or [],
+                "projects": row[8] or [],
+                "review_status": row[9],
+                "chunk_index": row[10],
+                "chunk_text": row[11],
+                "distance": float(row[12])
             })
 
         return matches

@@ -4,11 +4,6 @@ from backend.services.semantic_search import search_resume_chunks
 from backend.services.candidate_search_ranker import (
     rank_candidates_by_similarity
 )
-from backend.services.semantic_search import search_resume_chunks
-
-from backend.services.candidate_search_ranker import (
-    rank_candidates_by_similarity
-)
 
 
 def search_and_rank_candidates(job_id: str):

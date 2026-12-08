@@ -9,13 +9,12 @@ from backend.services.resume_information_extractor import (
 
 def process_resume(
     resume_text: str,
-    job_id: str,
-    candidate_id: str
+    application_id: int
 ):
     if not resume_text or not resume_text.strip():
         raise ValueError("Resume text cannot be empty")
 
-    # 1. Extract structured candidate information
+    # 1. Extract structured resume information
     resume_information = extract_resume_information(resume_text)
 
     # 2. Split resume text into chunks
@@ -26,13 +25,12 @@ def process_resume(
 
     embeddings = generate_embeddings(texts)
 
-    # 4. Prepare chunks with metadata and embeddings
+    # 4. Prepare chunks with application metadata and embeddings
     processed_chunks = []
 
     for chunk, embedding in zip(chunks, embeddings):
         processed_chunks.append({
-            "job_id": job_id,
-            "candidate_id": candidate_id,
+            "application_id": application_id,
             "chunk_index": chunk["chunk_index"],
             "chunk_text": chunk["chunk_text"],
             "embedding": embedding.tolist()
@@ -40,6 +38,7 @@ def process_resume(
 
     # 5. Return both outputs
     return {
+        "application_id": application_id,
         "resume_information": resume_information.model_dump(),
         "chunks": processed_chunks
     }
