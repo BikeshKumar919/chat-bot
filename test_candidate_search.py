@@ -5,7 +5,6 @@ from backend.services.candidate_search import (
 
 
 results = search_and_rank_candidates(
-    query="Experience developing REST APIs using Java and Spring Boot.",
     job_id="JOB-101"
 )
 

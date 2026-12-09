@@ -267,7 +267,7 @@ function Candidates() {
       {!searching && displayedCandidates.map((candidate) => (
         <div
           className="candidate-result-card mb-4"
-          key={candidate.candidate_id}
+          key={candidate.application_id}
         >
           <div className="card-body">
 
@@ -323,11 +323,11 @@ function Candidates() {
                 <button
                   className="btn btn-outline-primary btn-sm mt-3"
                   onClick={() =>
-                    navigate(`/candidates/${candidate.candidate_id}`)
+                    navigate(`/applications/${candidate.application_id}`)
                   }
                 >
                   <i className="bi bi-person-lines-fill me-2"></i>
-                  View Profile
+                  View Application
                 </button>
               </div>
             </div>
@@ -459,7 +459,7 @@ function Candidates() {
                 {(candidate.matching_chunks || []).map((chunk, index) => (
                   <div
                     className="evidence-chunk"
-                    key={`${candidate.candidate_id}-${chunk.chunk_index}-${index}`}
+                    key={`${candidate.application_id}-${chunk.chunk_index}-${index}`}
                   >
                     <div className="d-flex justify-content-between flex-wrap gap-2 mb-2">
                       <strong>Chunk {chunk.chunk_index}</strong>

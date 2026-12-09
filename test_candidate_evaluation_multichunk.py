@@ -1,12 +1,12 @@
 from backend.services.candidate_evaluator import evaluate_candidate
 
 result = evaluate_candidate(
-    candidate_id=3,
-    job_id="JOB-101"
+    application_id=1
 )
 
 print("\n===== MULTI-CHUNK CANDIDATE EVALUATION =====")
 
+print("Application ID:", result["application_id"])
 print("Candidate ID:", result["candidate_id"])
 print("Job ID:", result["job_id"])
 

@@ -2,13 +2,13 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
-  getCandidateById,
-  updateCandidateDecision,
-  evaluateCandidate
+  getApplicationById,
+  updateApplicationDecision,
+  evaluateApplication
 } from "../services/candidateService";
 
 function CandidateDetails() {
-  const { candidateId } = useParams();
+  const { applicationId } = useParams();
   const navigate = useNavigate();
 
   const [candidate, setCandidate] = useState(null);
@@ -24,12 +24,12 @@ function CandidateDetails() {
   const [evaluationError, setEvaluationError] = useState("");
 
   useEffect(() => {
-    const fetchCandidate = async () => {
+    const fetchApplication = async () => {
       setLoading(true);
       setError("");
 
       try {
-        const data = await getCandidateById(candidateId);
+        const data = await getApplicationById(applicationId);
 
         setCandidate(data);
         setReviewStatus(data.review_status || "PENDING");
@@ -37,15 +37,15 @@ function CandidateDetails() {
       } catch (err) {
         console.error(err);
         setError(
-          err.response?.data?.detail || "Unable to load candidate."
+          err.response?.data?.detail || "Unable to load application."
         );
       } finally {
         setLoading(false);
       }
     };
 
-    fetchCandidate();
-  }, [candidateId]);
+    fetchApplication();
+  }, [applicationId]);
 
 
   const handleSaveDecision = async () => {
@@ -54,8 +54,8 @@ function CandidateDetails() {
     setDecisionError("");
 
     try {
-      const result = await updateCandidateDecision(
-        candidateId,
+      const result = await updateApplicationDecision(
+        applicationId,
         {
           review_status: reviewStatus,
           recruiter_notes: recruiterNotes
@@ -87,10 +87,7 @@ function CandidateDetails() {
     setEvaluationError("");
 
     try {
-      const result = await evaluateCandidate(
-        candidateId,
-        candidate.job_id
-      );
+      const result = await evaluateApplication(applicationId);
 
       setEvaluation(result.evaluation);
 
@@ -489,7 +486,7 @@ function CandidateDetails() {
             </p>
 
             <span className="candidate-id-badge">
-              Candidate ID: {candidate.candidate_id}
+              Application ID: {candidate.application_id} | Candidate ID: {candidate.candidate_id} | Status: {candidate.processing_status}
             </span>
           </div>
         </div>
@@ -733,12 +730,16 @@ function CandidateDetails() {
 
           <div className="col-md-6">
             <small className="text-muted">Associated Job</small>
-            <p className="fw-semibold mb-0">{candidate.job_id}</p>
+            <p className="fw-semibold mb-0">
+              {candidate.job_title ? `${candidate.job_title} (${candidate.job_id})` : candidate.job_id}
+            </p>
           </div>
 
           <div className="col-md-6">
-            <small className="text-muted">Candidate ID</small>
-            <p className="fw-semibold mb-0">{candidate.candidate_id}</p>
+            <small className="text-muted">Application / Candidate ID</small>
+            <p className="fw-semibold mb-0">
+              App #{candidate.application_id} / Candidate #{candidate.candidate_id}
+            </p>
           </div>
         </div>
       </div>

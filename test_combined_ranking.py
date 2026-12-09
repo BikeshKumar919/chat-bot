@@ -3,10 +3,6 @@ from backend.services.candidate_search import (
 )
 
 results = search_and_rank_candidates(
-    query=(
-        "Java developer with Spring Boot, REST APIs, "
-        "Microservices, Kafka and database experience"
-    ),
     job_id="JOB-101"
 )
 

@@ -8,30 +8,29 @@ export const searchCandidates = async (jobId) => {
   return response.data;
 };
 
-export const getCandidateById = async (candidateId) => {
-  const response = await api.get(`/candidates/${candidateId}`);
+export const getApplicationById = async (applicationId) => {
+  const response = await api.get(`/applications/${applicationId}`);
   return response.data;
 };
 
-export const evaluateCandidate = async (candidateId, jobId) => {
-  const response = await api.post(
-    `/candidates/${candidateId}/evaluate`,
-    {
-      job_id: jobId
-    }
-  );
-
+export const evaluateApplication = async (applicationId) => {
+  const response = await api.post(`/applications/${applicationId}/evaluate`);
   return response.data;
 };
 
-export const updateCandidateDecision = async (
-  candidateId,
+export const updateApplicationDecision = async (
+  applicationId,
   decisionData
 ) => {
   const response = await api.put(
-    `/candidates/${candidateId}/decision`,
+    `/applications/${applicationId}/decision`,
     decisionData
   );
 
+  return response.data;
+};
+
+export const getApplicationResumeUrl = async (applicationId) => {
+  const response = await api.get(`/applications/${applicationId}/resume-url`);
   return response.data;
 };

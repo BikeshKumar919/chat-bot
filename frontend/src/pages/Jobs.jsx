@@ -19,10 +19,6 @@ function Jobs() {
     minimum_experience: ""
   });
 
-  useEffect(() => {
-    fetchJobs();
-  }, []);
-
   const fetchJobs = async () => {
     try {
       const response = await api.get("/jobs");
@@ -35,6 +31,23 @@ function Jobs() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    const loadInitialJobs = async () => {
+      try {
+        const response = await api.get("/jobs");
+        setJobs(response.data.jobs);
+        setError("");
+      } catch (err) {
+        console.error("Failed to fetch jobs:", err);
+        setError("Unable to load jobs. Please try again.");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadInitialJobs();
+  }, []);
 
   const handleChange = (e) => {
     const { name, value } = e.target;

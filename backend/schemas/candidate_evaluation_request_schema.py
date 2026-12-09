@@ -1,9 +1,9 @@
+from typing import Optional
 from pydantic import BaseModel, Field
 
 
 class CandidateEvaluationRequest(BaseModel):
-
-    job_id: str = Field(
-        min_length=1,
-        description="Job ID against which the candidate should be evaluated"
+    notes: Optional[str] = Field(
+        default=None,
+        description="Optional evaluation context; job_id is resolved from application_id"
     )

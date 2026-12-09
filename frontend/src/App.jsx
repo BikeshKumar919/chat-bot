@@ -34,7 +34,7 @@ function App() {
             <Route path="/candidates" element={<Candidates />} />
             <Route path="/upload-resumes" element={<ResumeUpload />} />
             <Route
-              path="/candidates/:candidateId"
+              path="/applications/:applicationId"
               element={<CandidateDetails />}
             />
           </Routes>

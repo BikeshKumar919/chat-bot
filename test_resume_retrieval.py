@@ -1,5 +1,5 @@
 from backend.services.candidate_evaluator import (
-    get_candidate_resume_chunks
+    get_application_resume_chunks
 )
 
 query = """
@@ -8,9 +8,8 @@ Hibernate, REST APIs, backend development,
 software applications and technical projects.
 """
 
-chunks = get_candidate_resume_chunks(
-    candidate_id=3,
-    job_id="JOB-101",
+chunks = get_application_resume_chunks(
+    application_id=1,
     query=query,
     limit=8
 )

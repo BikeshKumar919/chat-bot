@@ -273,6 +273,7 @@ function ResumeUpload() {
                                 <thead className="table-light">
                                     <tr>
                                         <th>Resume</th>
+                                        <th>Application ID</th>
                                         <th>Candidate ID</th>
                                         <th>Chunks Saved</th>
                                         <th>Status</th>
@@ -281,11 +282,18 @@ function ResumeUpload() {
 
                                 <tbody>
                                     {(result.candidates || []).map((candidate, index) => (
-                                        <tr key={`${candidate.candidate_id}-${index}`}>
+                                        <tr key={`${candidate.application_id || candidate.filename}-${index}`}>
                                             <td>
                                                 <i className="bi bi-file-earmark-text me-2"></i>
                                                 {candidate.filename}
+                                                {candidate.status !== "success" && candidate.message && (
+                                                    <div className="text-danger small mt-1">
+                                                        {candidate.message}
+                                                    </div>
+                                                )}
                                             </td>
+
+                                            <td>{candidate.application_id ?? "N/A"}</td>
 
                                             <td>{candidate.candidate_id ?? "N/A"}</td>
 

@@ -1,40 +1,58 @@
-from fastapi import Depends
-from backend.dependencies.auth import (
-    get_current_user,
-    verify_csrf_token
-)
-from backend.schemas.candidate_evaluation_request_schema import CandidateEvaluationRequest
-from backend.services.candidate_evaluator import evaluate_candidate
-from backend.schemas.candidate_decision_schema import CandidateDecisionRequest
-from backend.repositories.resume_repository import update_candidate_decision
-from fastapi.middleware.cors import CORSMiddleware
-from backend.services.batch_evaluator import evaluate_all_candidates
-from typing import List
-from fastapi import UploadFile, File
+import logging
+import os
+import uuid
 from pathlib import Path
 from typing import List
-import uuid
+
+from dotenv import load_dotenv
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from backend.services.resume_parser import extract_resume_text
 from pydantic import BaseModel
-from fastapi import HTTPException
-from pydantic import BaseModel
-from backend.services.candidate_search import search_and_rank_candidates
-from backend.repositories.resume_repository import get_candidate_by_id
 
-from backend.services.job_analyzer import analyze_job_description
-
-from fastapi import FastAPI, UploadFile, File, HTTPException
-from fastapi import Form
-from backend.services.resume_processor import process_resume
-from backend.repositories.resume_repository import (
-    create_candidate_and_chunks
-)
 from backend.config.database import get_db_connection
-import uuid
-
-from backend.schemas.job_schema import JobCreateRequest
+from backend.dependencies.auth import get_current_user, verify_csrf_token
+from backend.repositories.resume_repository import (
+    DuplicateApplicationError,
+    InvalidCandidateDataError,
+    create_candidate_and_application,
+    get_application_by_id,
+    get_dashboard_stats,
+    list_applications_for_job,
+    mark_application_failed,
+    save_application_and_chunks,
+    update_application_decision,
+)
 from backend.routers.auth import router as auth_router
+from backend.routers.public import router as public_router
+from backend.schemas.candidate_decision_schema import CandidateDecisionRequest
+from backend.schemas.candidate_evaluation_request_schema import (
+    CandidateEvaluationRequest,
+)
+from backend.schemas.job_schema import JobCreateRequest
+from backend.services.batch_evaluator import evaluate_all_candidates
+from backend.services.candidate_evaluator import evaluate_candidate
+from backend.services.candidate_search import search_and_rank_candidates
+from backend.services.job_analyzer import analyze_job_description
+from backend.services.resume_information_extractor import extract_resume_information
+from backend.services.resume_parser import (
+    extract_resume_text,
+    extract_resume_text_from_bytes,
+)
+from backend.services.resume_processor import process_resume
+from backend.services.storage_service import (
+    ALLOWED_RESUME_EXTENSIONS,
+    MAX_RESUME_FILE_SIZE,
+    build_application_object_key,
+    create_presigned_s3_download_url,
+    is_s3_enabled,
+    upload_bytes_to_s3,
+    validate_resume_file_metadata,
+)
+
+load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 # --------------------------------
 # 1. Initialize FastAPI
@@ -42,32 +60,44 @@ from backend.routers.auth import router as auth_router
 
 app = FastAPI(
     title="AI Resume Screening System",
-    description="Upload and manage candidate resumes",
-    version="1.0.0"
+    description="Upload and manage candidate resumes and applications",
+    version="2.0.0",
 )
 app.include_router(auth_router)
+app.include_router(public_router)
 
-# app = FastAPI()
+_default_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+]
+_extra_origins = [
+    origin.strip()
+    for origin in [
+        os.getenv("FRONTEND_URL", ""),
+        os.getenv("CANDIDATE_PORTAL_URL", ""),
+        *os.getenv("CORS_ALLOW_ORIGINS", "").split(","),
+    ]
+    if origin.strip()
+]
+_allow_origins = list(dict.fromkeys([*_default_origins, *_extra_origins]))
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173"
-    ],
+    allow_origins=_allow_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+
 # --------------------------------
 # Custom OpenAPI schema compatibility
 # --------------------------------
 
-from fastapi.openapi.utils import get_openapi
 
 def custom_openapi():
-
     if app.openapi_schema:
         return app.openapi_schema
 
@@ -75,38 +105,34 @@ def custom_openapi():
         title=app.title,
         version=app.version,
         description=app.description,
-        routes=app.routes
+        routes=app.routes,
     )
 
-    request_schema = (
-        openapi_schema["paths"]["/resumes/upload"]
-        ["post"]["requestBody"]["content"]["multipart/form-data"]["schema"]
+    upload_path = openapi_schema.get("paths", {}).get("/resumes/upload", {})
+    post_op = upload_path.get("post", {})
+    multipart_schema = (
+        post_op.get("requestBody", {})
+        .get("content", {})
+        .get("multipart/form-data", {})
+        .get("schema")
     )
 
-    # Resolve the schema reference
-    if "$ref" in request_schema:
+    if multipart_schema:
+        if "$ref" in multipart_schema:
+            schema_name = multipart_schema["$ref"].split("/")[-1]
+            multipart_schema = openapi_schema["components"]["schemas"][schema_name]
 
-        schema_name = request_schema["$ref"].split("/")[-1]
-
-        request_schema = openapi_schema["components"]["schemas"][schema_name]
-
-    # Configure multiple file upload
-    request_schema["properties"]["files"] = {
-        "type": "array",
-        "items": {
-            "type": "string",
-            "format": "binary"
-        },
-        "title": "Files"
-    }
+        multipart_schema.setdefault("properties", {})["files"] = {
+            "type": "array",
+            "items": {"type": "string", "format": "binary"},
+            "title": "Files",
+        }
 
     app.openapi_schema = openapi_schema
-
     return app.openapi_schema
 
 
 app.openapi = custom_openapi
-
 
 
 # --------------------------------
@@ -114,79 +140,77 @@ app.openapi = custom_openapi
 # --------------------------------
 
 BASE_DIR = Path(__file__).resolve().parent
-
 UPLOAD_DIR = BASE_DIR / "uploads"
-
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-ALLOWED_EXTENSIONS = {".pdf", ".docx"}
-
-MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB per file
+ALLOWED_EXTENSIONS = ALLOWED_RESUME_EXTENSIONS
+MAX_FILE_SIZE = MAX_RESUME_FILE_SIZE
 
 
 # --------------------------------
 # 3. Health API
 # --------------------------------
 
+
 @app.get("/health")
 def health_check():
-
     return {
         "status": "UP",
-        "message": "Resume Screening API is running"
+        "message": "Resume Screening API is running",
     }
 
 
 # --------------------------------
-# 4. Resume Upload API
+# 4. HR Bulk Resume Upload API
 # --------------------------------
 
 
 @app.post(
     "/resumes/upload",
-    dependencies=[Depends(verify_csrf_token)]
+    dependencies=[Depends(verify_csrf_token)],
 )
 async def upload_resumes(
     job_id: str = Form(...),
-    files: List[UploadFile] = File(...)
+    files: List[UploadFile] = File(...),
 ):
     if len(files) > 100:
         raise HTTPException(
             status_code=400,
-            detail="Maximum 100 resumes can be uploaded at once"
+            detail="Maximum 100 resumes can be uploaded at once",
         )
 
     # Verify that the job exists
     connection = get_db_connection()
-    cursor = connection.cursor()
-
+    cursor = None
     try:
+        cursor = connection.cursor()
         cursor.execute(
             "SELECT job_id FROM jobs WHERE job_id = %s",
-            (job_id,)
+            (job_id,),
         )
         job = cursor.fetchone()
     finally:
-        cursor.close()
+        if cursor is not None:
+            cursor.close()
         connection.close()
 
     if not job:
         raise HTTPException(
             status_code=404,
-            detail=f"Job not found: {job_id}"
+            detail=f"Job not found: {job_id}",
         )
 
     results = []
 
     for file in files:
-        file_path = None
+        application_id = None
+        candidate_id = None
 
         try:
-            extension = Path(file.filename or "").suffix.lower()
-
-            if extension not in ALLOWED_EXTENSIONS:
-                raise ValueError("Only PDF and DOCX files are supported")
-
+            safe_filename, extension, canonical_ct = validate_resume_file_metadata(
+                file.filename or "",
+                file.content_type,
+            )
             content = await file.read()
 
             if not content:
@@ -195,81 +219,157 @@ async def upload_resumes(
             if len(content) > MAX_FILE_SIZE:
                 raise ValueError("File exceeds 5 MB limit")
 
-            # Generate unique filename
-            unique_id = uuid.uuid4().hex
-            saved_filename = f"{unique_id}{extension}"
-            file_path = UPLOAD_DIR / saved_filename
-
-            # Save original resume locally
-            file_path.write_bytes(content)
-
-            # Extract text
-            resume_text = extract_resume_text(file_path)
-
+            # Extract text directly from uploaded bytes
+            resume_text = extract_resume_text_from_bytes(content, safe_filename)
             if not resume_text.strip():
                 raise ValueError("No readable text found in resume")
 
-            # Extract information, chunk and generate embeddings
+            # Extract structured information ONCE before creating candidate/application
+            resume_information = extract_resume_information(resume_text)
+            resume_info_dict = resume_information.model_dump()
+
+            # Create candidate (or reuse existing via normalized_email) and application
+            created = create_candidate_and_application(
+                job_id=job_id,
+                resume_filename=safe_filename,
+                resume_information=resume_info_dict,
+                processing_status="PROCESSING",
+                uploaded_at_now=True,
+                allow_email_name_fallback=True,
+            )
+            application_id = created["application_id"]
+            candidate_id = created["candidate_id"]
+
+            # Store resume file in S3 when configured, else locally
+            if is_s3_enabled():
+                object_key = build_application_object_key(
+                    job_id=job_id,
+                    application_id=application_id,
+                    filename=safe_filename,
+                )
+                upload_bytes_to_s3(object_key, content, canonical_ct)
+                # Persist s3_key on the application
+                conn = get_db_connection()
+                cur = None
+                try:
+                    cur = conn.cursor()
+                    cur.execute(
+                        "UPDATE applications SET s3_key = %s WHERE application_id = %s",
+                        (object_key, application_id),
+                    )
+                    conn.commit()
+                finally:
+                    if cur is not None:
+                        cur.close()
+                    conn.close()
+            else:
+                saved_filename = f"{uuid.uuid4().hex}{extension}"
+                file_path = UPLOAD_DIR / saved_filename
+                file_path.write_bytes(content)
+
+            # Chunk and embed without invoking the LLM a second time
             processed = process_resume(
                 resume_text=resume_text,
-                job_id=job_id,
-                candidate_id="pending"
+                application_id=application_id,
+                resume_information=resume_information,
             )
 
-            # Save candidate and chunks in one transaction
-            saved = create_candidate_and_chunks(
-                job_id=job_id,
-                resume_filename=file.filename or saved_filename,
+            saved = save_application_and_chunks(
+                application_id=application_id,
                 resume_information=processed["resume_information"],
-                chunks=processed["chunks"]
+                chunks=processed["chunks"],
             )
 
             results.append({
-                "candidate_id": saved["candidate_id"],
+                "application_id": application_id,
+                "candidate_id": candidate_id,
                 "filename": file.filename,
                 "status": "success",
-                "chunks_saved": saved["chunks_saved"]
+                "chunks_saved": saved["chunks_saved"],
+            })
+
+        except DuplicateApplicationError as error:
+            results.append({
+                "application_id": None,
+                "candidate_id": error.candidate_id,
+                "filename": file.filename,
+                "status": "failed",
+                "message": str(error),
+            })
+
+        except InvalidCandidateDataError as error:
+            results.append({
+                "application_id": None,
+                "candidate_id": None,
+                "filename": file.filename,
+                "status": "failed",
+                "message": str(error),
+            })
+
+        except ValueError as error:
+            logger.warning("Bulk upload validation failed for file %s: %s", file.filename, error)
+            if application_id is not None:
+                try:
+                    mark_application_failed(application_id)
+                except Exception:
+                    logger.exception(
+                        "Failed to mark application %s as FAILED",
+                        application_id,
+                    )
+
+            results.append({
+                "application_id": application_id,
+                "candidate_id": candidate_id,
+                "filename": file.filename,
+                "status": "failed",
+                "message": str(error),
             })
 
         except Exception as error:
+            logger.exception("Bulk upload failed for file %s", file.filename)
+            if application_id is not None:
+                try:
+                    mark_application_failed(application_id)
+                except Exception:
+                    logger.exception(
+                        "Failed to mark application %s as FAILED",
+                        application_id,
+                    )
+
             results.append({
+                "application_id": application_id,
+                "candidate_id": candidate_id,
                 "filename": file.filename,
                 "status": "failed",
-                "message": str(error)
+                "message": str(error),
             })
 
         finally:
             await file.close()
 
-    successful = sum(
-        1 for item in results if item["status"] == "success"
-    )
+    successful = sum(1 for item in results if item["status"] == "success")
 
     return {
         "job_id": job_id,
         "total_processed": len(results),
         "successful": successful,
         "failed": len(results) - successful,
-        "candidates": results
+        "candidates": results,
     }
-
 
 
 @app.post(
     "/resumes/extract",
-    dependencies=[Depends(verify_csrf_token)]
+    dependencies=[Depends(verify_csrf_token)],
 )
 async def extract_resumes():
-
     results = []
 
     for file_path in UPLOAD_DIR.iterdir():
-
-        if file_path.suffix.lower() not in ALLOWED_EXTENSIONS:
+        if not file_path.is_file() or file_path.suffix.lower() not in ALLOWED_EXTENSIONS:
             continue
 
         try:
-            # Extract resume text
             extracted_text = extract_resume_text(file_path)
 
             if not extracted_text:
@@ -277,7 +377,7 @@ async def extract_resumes():
                     "candidate_id": file_path.stem,
                     "filename": file_path.name,
                     "status": "failed",
-                    "message": "No text found in resume"
+                    "message": "No text found in resume",
                 })
                 continue
 
@@ -286,30 +386,24 @@ async def extract_resumes():
                 "filename": file_path.name,
                 "status": "success",
                 "character_count": len(extracted_text),
-                "extracted_text": extracted_text
+                "extracted_text": extracted_text,
             })
 
         except Exception as error:
-
             results.append({
                 "candidate_id": file_path.stem,
                 "filename": file_path.name,
                 "status": "failed",
-                "message": str(error)
+                "message": str(error),
             })
 
     return {
         "total_processed": len(results),
-        "successful": sum(
-            1 for result in results
-            if result["status"] == "success"
-        ),
-        "failed": sum(
-            1 for result in results
-            if result["status"] == "failed"
-        ),
-        "candidates": results
+        "successful": sum(1 for result in results if result["status"] == "success"),
+        "failed": sum(1 for result in results if result["status"] == "failed"),
+        "candidates": results,
     }
+
 
 class JobDescriptionRequest(BaseModel):
     job_description: str
@@ -317,85 +411,70 @@ class JobDescriptionRequest(BaseModel):
 
 @app.post(
     "/jobs/analyze",
-    dependencies=[Depends(verify_csrf_token)]
+    dependencies=[Depends(verify_csrf_token)],
 )
 async def analyze_job(request: JobDescriptionRequest):
-
     try:
-        result = analyze_job_description(
-            request.job_description
-        )
-
+        result = analyze_job_description(request.job_description)
         return {
             "message": "Job description analyzed successfully",
-            "job": result
+            "job": result,
         }
-
     except ValueError as error:
         raise HTTPException(
             status_code=400,
-            detail=str(error)
+            detail=str(error),
         )
+
 
 @app.post(
     "/candidates/evaluate",
-    dependencies=[Depends(verify_csrf_token)]
+    dependencies=[Depends(verify_csrf_token)],
 )
 async def evaluate_candidates(request: JobDescriptionRequest):
-
     try:
-        job = analyze_job_description(
-            request.job_description
-        )
-
+        job = analyze_job_description(request.job_description)
         result = evaluate_all_candidates(
             upload_dir=UPLOAD_DIR,
-            job=job
+            job=job,
         )
-
         return {
             "message": "Candidate evaluation completed",
             "job": job,
-            "evaluation": result
+            "evaluation": result,
         }
-
     except ValueError as error:
         raise HTTPException(
             status_code=400,
-            detail=str(error)
-        )    
-
+            detail=str(error),
+        )
 
 
 class CandidateSearchRequest(BaseModel):
     job_id: str
-    
+
+
 @app.post(
     "/candidates/search",
-    dependencies=[Depends(verify_csrf_token)]
+    dependencies=[Depends(verify_csrf_token)],
 )
 def search_candidates(request: CandidateSearchRequest):
-
-    results = search_and_rank_candidates(
-        job_id=request.job_id
-    )
-
-    return results
-
+    try:
+        return search_and_rank_candidates(job_id=request.job_id)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error))
 
 
 @app.get(
     "/jobs",
-    dependencies=[Depends(get_current_user)]
+    dependencies=[Depends(get_current_user)],
 )
 def get_all_jobs():
-
     connection = get_db_connection()
     cursor = None
 
     try:
         cursor = connection.cursor()
-
         sql = """
             SELECT
                 job_id,
@@ -408,14 +487,11 @@ def get_all_jobs():
             FROM jobs
             ORDER BY created_at DESC;
         """
-
         cursor.execute(sql)
         rows = cursor.fetchall()
 
-        jobs = []
-
-        for row in rows:
-            jobs.append({
+        jobs = [
+            {
                 "job_id": row[0],
                 "title": row[1],
                 "description": row[2],
@@ -424,93 +500,98 @@ def get_all_jobs():
                 "minimum_experience": (
                     float(row[5]) if row[5] is not None else None
                 ),
-                "created_at": row[6]
-            })
+                "created_at": row[6],
+            }
+            for row in rows
+        ]
 
         return {
             "total_jobs": len(jobs),
-            "jobs": jobs
+            "jobs": jobs,
         }
 
     finally:
         if cursor is not None:
             cursor.close()
-
         connection.close()
 
 
-
-
+@app.get(
+    "/jobs/{job_id}/applications",
+    dependencies=[Depends(get_current_user)],
+)
+def get_job_applications(job_id: str):
+    applications = list_applications_for_job(job_id)
+    return {
+        "job_id": job_id,
+        "total_applications": len(applications),
+        "applications": applications,
+    }
 
 
 @app.get(
     "/dashboard/stats",
-    dependencies=[Depends(get_current_user)]
+    dependencies=[Depends(get_current_user)],
 )
-def get_dashboard_stats():
-    connection = get_db_connection()
-    cursor = None
-
-    try:
-        cursor = connection.cursor()
-
-        sql = """
-            SELECT
-                (SELECT COUNT(*) FROM jobs) AS total_jobs,
-                (SELECT COUNT(*) FROM candidates) AS total_candidates,
-                (SELECT COUNT(*) FROM candidates) AS total_resumes,
-                (
-                    SELECT COUNT(*)
-                    FROM candidates
-                    WHERE uploaded_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
-                ) AS recent_uploads;
-        """
-
-        cursor.execute(sql)
-        row = cursor.fetchone()
-
-        return {
-            "total_jobs": row[0],
-            "total_candidates": row[1],
-            "total_resumes": row[2],
-            "recent_uploads": row[3]
-        }
-
-    finally:
-        if cursor is not None:
-            cursor.close()
-        connection.close()
+def dashboard_stats():
+    return get_dashboard_stats()
 
 
 @app.get(
-    "/candidates/{candidate_id}",
-    dependencies=[Depends(get_current_user)]
+    "/applications/{application_id}",
+    dependencies=[Depends(get_current_user)],
 )
-def get_candidate(candidate_id: int):
+def get_application(application_id: int):
+    application = get_application_by_id(application_id)
 
-    candidate = get_candidate_by_id(candidate_id)
-
-    if candidate is None:
+    if application is None:
         raise HTTPException(
             status_code=404,
-            detail="Candidate not found"
+            detail="Application not found",
         )
 
-    return candidate
+    return application
 
 
+@app.get(
+    "/applications/{application_id}/resume-url",
+    dependencies=[Depends(get_current_user)],
+)
+def get_application_resume_download_url(application_id: int):
+    application = get_application_by_id(application_id)
+    if application is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    s3_key = application.get("s3_key")
+    if not s3_key or not is_s3_enabled():
+        raise HTTPException(
+            status_code=404,
+            detail="S3 presigned resume download is not available for this application",
+        )
+
+    url = create_presigned_s3_download_url(
+        object_key=s3_key,
+        filename=application.get("resume_filename"),
+        expires_in=300,
+    )
+    return {
+        "application_id": application_id,
+        "download_url": url,
+        "expires_in": 300,
+    }
 
 
-
-@app.post("/jobs",dependencies=[Depends(verify_csrf_token)], status_code=201)
+@app.post(
+    "/jobs",
+    dependencies=[Depends(verify_csrf_token)],
+    status_code=201,
+)
 def create_job(request: JobCreateRequest):
     connection = get_db_connection()
     cursor = None
 
     try:
         cursor = connection.cursor()
-
-        # Generate a unique Job ID
         job_id = f"JOB-{uuid.uuid4().hex[:8].upper()}"
 
         sql = """
@@ -541,8 +622,8 @@ def create_job(request: JobCreateRequest):
                 request.description,
                 request.required_skills,
                 request.preferred_skills,
-                request.minimum_experience
-            )
+                request.minimum_experience,
+            ),
         )
 
         row = cursor.fetchone()
@@ -559,77 +640,75 @@ def create_job(request: JobCreateRequest):
                 "minimum_experience": (
                     float(row[5]) if row[5] is not None else None
                 ),
-                "created_at": row[6]
-            }
+                "created_at": row[6],
+            },
         }
 
     except Exception:
         connection.rollback()
         raise HTTPException(
             status_code=500,
-            detail="Unable to create job"
+            detail="Unable to create job",
         )
 
     finally:
         if cursor is not None:
             cursor.close()
-
         connection.close()
 
 
 @app.put(
-    "/candidates/{candidate_id}/decision",
-    dependencies=[Depends(verify_csrf_token)]
+    "/applications/{application_id}/decision",
+    dependencies=[Depends(verify_csrf_token)],
 )
-def update_candidate_review(
-    candidate_id: int,
-    request: CandidateDecisionRequest
+def update_application_review(
+    application_id: int,
+    request: CandidateDecisionRequest,
 ):
-    result = update_candidate_decision(
-        candidate_id=candidate_id,
-        review_status=request.review_status,
-        recruiter_notes=request.recruiter_notes
-    )
+    try:
+        result = update_application_decision(
+            application_id=application_id,
+            review_status=request.review_status,
+            recruiter_notes=request.recruiter_notes,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
     if result is None:
         raise HTTPException(
             status_code=404,
-            detail="Candidate not found"
+            detail="Application not found",
         )
 
     return {
-        "message": "Candidate decision updated successfully",
-        "candidate_id": result[0],
-        "review_status": result[1],
-        "recruiter_notes": result[2],
-        "reviewed_at": result[3]
+        "message": "Application decision updated successfully",
+        "application_id": result["application_id"],
+        "review_status": result["review_status"],
+        "recruiter_notes": result["recruiter_notes"],
+        "reviewed_at": result["reviewed_at"],
     }
 
 
 @app.post(
-    "/candidates/{candidate_id}/evaluate",
-    dependencies=[Depends(verify_csrf_token)]
+    "/applications/{application_id}/evaluate",
+    dependencies=[Depends(verify_csrf_token)],
 )
-def evaluate_candidate_api(
-    candidate_id: int,
-    request: CandidateEvaluationRequest
+def evaluate_application_api(
+    application_id: int,
+    request: CandidateEvaluationRequest | None = Body(default=None),
 ):
     try:
-        result = evaluate_candidate(
-            candidate_id=candidate_id,
-            job_id=request.job_id
-        )
-
-        return result
+        return evaluate_candidate(application_id=application_id)
 
     except ValueError as e:
         raise HTTPException(
             status_code=400,
-            detail=str(e)
+            detail=str(e),
         )
 
     except Exception:
+        logger.exception("Application evaluation failed for %s", application_id)
         raise HTTPException(
             status_code=502,
-            detail="Candidate evaluation service is temporarily unavailable."
+            detail="Candidate evaluation service is temporarily unavailable.",
         )
