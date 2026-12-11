@@ -24,7 +24,7 @@ class ResumeInformation(BaseModel):
     email: Optional[str] = None
     phone: Optional[str] = None
 
-    total_experience_years: Optional[float] = None
+    total_experience_years: Optional[float] = Field(default=None, allow_inf_nan=False)
 
     skills: Optional[list[str]] = Field(default_factory=list)
 

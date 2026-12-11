@@ -1,5 +1,6 @@
 
 import re
+from math import isfinite
 
 from pgvector.psycopg2 import register_vector
 from psycopg2 import errors as pg_errors
@@ -35,6 +36,14 @@ class DuplicateApplicationError(Exception):
 
 class InvalidCandidateDataError(ValueError):
     """Raised when required candidate identity data is missing or invalid."""
+
+
+def read_experience(value) -> float | None:
+    """Treat non-finite values in existing database rows as missing experience."""
+    if value is None:
+        return None
+    years = float(value)
+    return years if isfinite(years) else None
 
 
 def _validate_email(email: str | None) -> str:
@@ -207,9 +216,11 @@ def mark_application_uploaded(
     application_id: int,
     resume_filename: str,
     s3_key: str,
+    *,
+    start_processing: bool = False,
 ) -> dict | None:
     """
-    Transition an application from PENDING_UPLOAD (or FAILED retry) to UPLOADED.
+    Record an upload and optionally claim processing in the same transaction.
     Returns None if the application does not exist or is not in an uploadable state.
     """
     connection = get_db_connection()
@@ -223,13 +234,13 @@ def mark_application_uploaded(
             SET
                 resume_filename = %s,
                 s3_key = %s,
-                processing_status = 'UPLOADED',
+                processing_status = %s,
                 uploaded_at = CURRENT_TIMESTAMP
             WHERE application_id = %s
               AND processing_status IN ('PENDING_UPLOAD', 'FAILED')
             RETURNING application_id, job_id, resume_filename, s3_key, processing_status, uploaded_at
             """,
-            (resume_filename, s3_key, application_id),
+            (resume_filename, s3_key, 'PROCESSING' if start_processing else 'UPLOADED', application_id),
         )
         row = cursor.fetchone()
         if row is None:
@@ -315,6 +326,8 @@ def save_application_and_chunks(
     application_id: int,
     resume_information: dict,
     chunks: list,
+    *,
+    object_key: str | None = None,
 ):
     """
     Save extracted resume information and 384-dim vector chunks
@@ -356,6 +369,7 @@ def save_application_and_chunks(
                 extracted_skills = %s,
                 education = %s,
                 projects = %s,
+                s3_key = COALESCE(%s, s3_key),
                 uploaded_at = COALESCE(uploaded_at, CURRENT_TIMESTAMP)
             WHERE application_id = %s
         """
@@ -367,6 +381,7 @@ def save_application_and_chunks(
                 resume_information.get("skills") or [],
                 Json(resume_information.get("education") or []),
                 Json(resume_information.get("projects") or []),
+                object_key,
                 application_id,
             ),
         )
@@ -534,9 +549,7 @@ def get_application_by_id(application_id: int):
             "candidate_name": row[5],
             "email": row[6],
             "phone": row[7],
-            "experience_years": (
-                float(row[8]) if row[8] is not None else None
-            ),
+            "experience_years": read_experience(row[8]),
             "skills": row[9] or [],
             "education": row[10] or [],
             "projects": row[11] or [],
@@ -550,9 +563,7 @@ def get_application_by_id(application_id: int):
             "job_description": row[19],
             "job_required_skills": row[20] or [],
             "job_preferred_skills": row[21] or [],
-            "job_minimum_experience": (
-                float(row[22]) if row[22] is not None else None
-            ),
+            "job_minimum_experience": read_experience(row[22]),
         }
 
     finally:
@@ -643,7 +654,6 @@ def get_dashboard_stats() -> dict:
                     SELECT COUNT(*)
                     FROM applications
                     WHERE uploaded_at IS NOT NULL
-                       OR processing_status IN ('UPLOADED', 'PROCESSING', 'COMPLETED')
                 ) AS total_resumes,
                 (
                     SELECT COUNT(*)
@@ -697,9 +707,7 @@ def list_public_jobs() -> list[dict]:
                 "description": row[2],
                 "required_skills": row[3] or [],
                 "preferred_skills": row[4] or [],
-                "minimum_experience": (
-                    float(row[5]) if row[5] is not None else None
-                ),
+                "minimum_experience": read_experience(row[5]),
                 "created_at": row[6],
             }
             for row in rows
@@ -743,9 +751,7 @@ def get_public_job_by_id(job_id: str) -> dict | None:
             "description": row[2],
             "required_skills": row[3] or [],
             "preferred_skills": row[4] or [],
-            "minimum_experience": (
-                float(row[5]) if row[5] is not None else None
-            ),
+            "minimum_experience": read_experience(row[5]),
             "created_at": row[6],
         }
     finally:
@@ -798,9 +804,7 @@ def list_applications_for_job(job_id: str) -> list[dict]:
                 "email": row[4],
                 "phone": row[5],
                 "resume_filename": row[6],
-                "experience_years": (
-                    float(row[7]) if row[7] is not None else None
-                ),
+                "experience_years": read_experience(row[7]),
                 "skills": row[8] or [],
                 "processing_status": row[9],
                 "review_status": row[10],

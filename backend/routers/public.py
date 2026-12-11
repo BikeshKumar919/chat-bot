@@ -11,7 +11,6 @@ from backend.repositories.resume_repository import (
     get_public_job_by_id,
     list_public_jobs,
     mark_application_failed,
-    mark_application_processing,
     mark_application_uploaded,
     save_application_and_chunks,
 )
@@ -151,6 +150,12 @@ def request_public_upload_url(
             detail=str(exc),
         ) from exc
 
+    upload_ticket, _ = generate_local_put_token(
+        application_id=application_id,
+        object_key=object_key,
+        filename=safe_filename,
+        content_type=canonical_content_type,
+    )
     if is_s3_enabled():
         upload_url = create_presigned_s3_upload_url(
             object_key=object_key,
@@ -159,16 +164,10 @@ def request_public_upload_url(
         )
         storage_mode = "s3"
     else:
-        local_token, _ = generate_local_put_token(
-            application_id=application_id,
-            object_key=object_key,
-            filename=safe_filename,
-            content_type=canonical_content_type,
-        )
         base_url = str(http_request.base_url).rstrip("/")
         upload_url = (
             f"{base_url}/public/applications/{application_id}/local-upload"
-            f"?token={local_token}"
+            f"?token={upload_ticket}"
         )
         storage_mode = "local"
 
@@ -176,6 +175,7 @@ def request_public_upload_url(
         "application_id": application_id,
         "storage_mode": storage_mode,
         "upload_url": upload_url,
+        "upload_ticket": upload_ticket,
         "object_key": object_key,
         "content_type": canonical_content_type,
         "max_file_size": MAX_RESUME_FILE_SIZE,
@@ -223,16 +223,15 @@ async def upload_resume_to_local_fallback(
             detail=f"Unsupported Content-Type: {request_ct}",
         )
 
-    content = await http_request.body()
+    content = bytearray()
+    async for chunk in http_request.stream():
+        if len(content) + len(chunk) > MAX_RESUME_FILE_SIZE:
+            raise HTTPException(status_code=413, detail="File exceeds 5 MB limit")
+        content.extend(chunk)
     if not content:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Uploaded file is empty",
-        )
-    if len(content) > MAX_RESUME_FILE_SIZE:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="File exceeds 5 MB limit",
         )
 
     try:
@@ -242,6 +241,8 @@ async def upload_resume_to_local_fallback(
             application_id=application_id,
         )
         save_local_object(object_key, content)
+    except FileExistsError as exc:
+        raise HTTPException(status_code=409, detail="This upload URL has already been used.") from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -263,6 +264,7 @@ def confirm_public_upload(
 ):
     try:
         verify_application_upload_token(payload.upload_token, application_id)
+        ticket = verify_local_put_token(payload.upload_ticket, application_id)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -289,6 +291,8 @@ def confirm_public_upload(
             job_id=state["job_id"],
             application_id=application_id,
         )
+        if (object_key, safe_filename) != (ticket["object_key"], ticket["filename"]):
+            raise ValueError("Resume key or filename does not match the issued upload URL")
         if Path(object_key).suffix.lower() != extension:
             raise ValueError("Uploaded object extension does not match filename")
     except ValueError as exc:
@@ -314,17 +318,12 @@ def confirm_public_upload(
         application_id=application_id,
         resume_filename=safe_filename,
         s3_key=object_key,
+        start_processing=True,
     )
     if updated is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This application's resume upload has already been confirmed.",
-        )
-
-    if not mark_application_processing(application_id):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Application is not in a processable state.",
         )
 
     try:

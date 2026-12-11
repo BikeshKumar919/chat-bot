@@ -1,19 +1,12 @@
-
-import hmac
-
-from fastapi import Request, Depends
-from backend.services.session_crypto import decrypt_session_data
-from backend.repositories.session_repository import get_session
-import os
 import hashlib
+import hmac
+import os
 
 from dotenv import load_dotenv
-from fastapi import Cookie, HTTPException, status
+from fastapi import Cookie, Depends, HTTPException, Request, status
 
-from backend.repositories.session_repository import (
-    get_session,
-    update_last_seen
-)
+from backend.repositories.session_repository import get_session, update_last_seen
+from backend.services.session_crypto import decrypt_session_data
 
 load_dotenv()
 

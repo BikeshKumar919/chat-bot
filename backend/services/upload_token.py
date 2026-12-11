@@ -76,7 +76,7 @@ def verify_signed_token(
     """
     Verify signature, expiry, scope, and application_id binding of a token.
     """
-    if not token or "." not in token:
+    if not token or not token.isascii() or "." not in token:
         raise ValueError("Invalid upload token format")
 
     try:

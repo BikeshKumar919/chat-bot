@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
   getApplicationById,
+  getApplicationResumeUrl,
   updateApplicationDecision,
   evaluateApplication
 } from "../services/candidateService";
@@ -10,6 +11,18 @@ import {
 function CandidateDetails() {
   const { applicationId } = useParams();
   const navigate = useNavigate();
+
+  const [downloadError, setDownloadError] = useState("");
+
+  const downloadResume = async () => {
+    setDownloadError("");
+    try {
+      const { download_url } = await getApplicationResumeUrl(applicationId);
+      window.location.assign(download_url);
+    } catch {
+      setDownloadError("The resume file is unavailable.");
+    }
+  };
 
   const [candidate, setCandidate] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -485,6 +498,12 @@ function CandidateDetails() {
               {candidate.resume_filename || "Resume filename unavailable"}
             </p>
 
+            {candidate.s3_key && (
+              <button type="button" className="btn btn-sm btn-outline-primary me-2" onClick={downloadResume}>
+                Download resume
+              </button>
+            )}
+            {downloadError && <p role="alert">{downloadError}</p>}
             <span className="candidate-id-badge">
               Application ID: {candidate.application_id} | Candidate ID: {candidate.candidate_id} | Status: {candidate.processing_status}
             </span>

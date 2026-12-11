@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 chat_history.db
 resume_screening_backup.dump
+backend/uploads/*

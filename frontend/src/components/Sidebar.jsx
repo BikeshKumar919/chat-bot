@@ -13,8 +13,9 @@ const handleLogout = async () => {
     const result = await logout();
 
     // Clear local CSRF token inside authService.js
-    // and redirect to Cognito logout.
-    window.location.replace(result.cognito_logout_url);
+    window.location.replace(
+      result.cognito_logout_url || `${import.meta.env.VITE_API_BASE_URL}/auth/login`
+    );
 
   } catch (error) {
     console.error("Logout failed:", error);

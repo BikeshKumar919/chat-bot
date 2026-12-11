@@ -9,6 +9,7 @@ function Dashboard() {
   const [stats, setStats] = useState({
     total_jobs: 0,
     total_candidates: 0,
+    total_applications: 0,
     total_resumes: 0,
     recent_uploads: 0,
   });
@@ -48,18 +49,25 @@ function Dashboard() {
       description: "Candidates in your database",
     },
     {
+      title: "Total Applications",
+      value: stats.total_applications,
+      icon: "bi-file-earmark-text",
+      color: "blue",
+      description: "Applications across all jobs",
+    },
+    {
       title: "Total Resumes",
       value: stats.total_resumes,
       icon: "bi-file-earmark-person",
       color: "orange",
-      description: "Resumes processed",
+      description: "Applications with an uploaded resume",
     },
     {
       title: "Recent Uploads",
       value: stats.recent_uploads,
       icon: "bi-cloud-upload",
       color: "purple",
-      description: "Recent resume uploads",
+      description: "Resume uploads in the last seven days",
     },
   ];
 

@@ -17,6 +17,7 @@ class PublicUploadUrlRequest(BaseModel):
 
 
 class PublicConfirmUploadRequest(BaseModel):
+    upload_ticket: str = Field(min_length=10)
     upload_token: str = Field(min_length=10)
     object_key: str = Field(min_length=5, max_length=500)
     filename: str = Field(min_length=5, max_length=255)

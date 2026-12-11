@@ -1,5 +1,6 @@
 import os
 import re
+from tempfile import NamedTemporaryFile
 import uuid
 from pathlib import Path
 
@@ -22,6 +23,8 @@ LOCAL_APPLICATION_STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
 
 
 def get_s3_bucket_name() -> str | None:
+    if os.getenv("RESUME_STORAGE", "local") != "s3":
+        return None
     bucket = os.getenv("S3_RESUME_BUCKET", "").strip()
     return bucket or None
 
@@ -45,10 +48,11 @@ def _get_s3_client():
 
 
 def sanitize_filename(filename: str) -> str:
-    base_name = Path(filename or "").name.strip()
-    if not base_name:
+    base_name = (filename or "").replace(chr(92), "/").rsplit("/", 1)[-1].strip()
+    if not base_name or any(ord(char) < 32 for char in base_name):
         raise ValueError("Resume filename is required")
-    return base_name[:255]
+    stem, extension = os.path.splitext(base_name)
+    return stem[:max(0, 255 - len(extension))] + extension[:255]
 
 
 def validate_resume_file_metadata(filename: str, content_type: str | None = None) -> tuple[str, str, str]:
@@ -90,10 +94,13 @@ def validate_object_key_ownership(object_key: str, job_id: str, application_id: 
     return cleaned
 
 
-def _resolve_local_object_path(object_key: str) -> Path:
+def resolve_local_object_path(object_key: str) -> Path:
     cleaned = (object_key or "").strip().lstrip("/")
     if not cleaned or ".." in Path(cleaned).parts:
         raise ValueError("Invalid local storage key")
+
+    if re.fullmatch(r"bulk/[a-f0-9]{32}\.(pdf|docx)", cleaned):
+        return LOCAL_UPLOAD_ROOT / cleaned.split("/")[1]
 
     # Strip leading 'applications/' if present so files live cleanly under uploads/applications/
     rel_key = cleaned[len("applications/"):] if cleaned.startswith("applications/") else cleaned
@@ -171,9 +178,22 @@ def save_local_object(object_key: str, content: bytes) -> Path:
     if len(content) > MAX_RESUME_FILE_SIZE:
         raise ValueError("File exceeds 5 MB limit")
 
-    target = _resolve_local_object_path(object_key)
+    target = resolve_local_object_path(object_key)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(content)
+    # Publish a complete file atomically and reject replays of the same key.
+    with NamedTemporaryFile(dir=target.parent, delete=False) as pending:
+        temporary_path = Path(pending.name)
+        try:
+            pending.write(content)
+            pending.close()
+            if os.name == "nt":
+                # Windows rename fails if the destination already exists.
+                temporary_path.rename(target)
+            else:
+                os.link(temporary_path, target)
+        finally:
+            pending.close()
+            temporary_path.unlink(missing_ok=True)
     return target
 
 
@@ -192,7 +212,7 @@ def verify_uploaded_object(object_key: str) -> int:
 
         size = int(head.get("ContentLength", 0))
     else:
-        target = _resolve_local_object_path(object_key)
+        target = resolve_local_object_path(object_key)
         if not target.is_file():
             raise FileNotFoundError("Uploaded resume file was not found")
         size = target.stat().st_size
@@ -211,7 +231,7 @@ def read_object_bytes(object_key: str) -> bytes:
         response = client.get_object(Bucket=bucket, Key=object_key)
         return response["Body"].read()
 
-    target = _resolve_local_object_path(object_key)
+    target = resolve_local_object_path(object_key)
     if not target.is_file():
         raise FileNotFoundError("Resume file not found in local storage")
     return target.read_bytes()

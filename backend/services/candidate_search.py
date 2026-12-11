@@ -1,4 +1,5 @@
-
+from backend.config.database import get_db_connection
+from backend.repositories.resume_repository import read_experience
 from backend.services.semantic_search import search_resume_chunks
 
 from backend.services.candidate_search_ranker import (
@@ -86,10 +87,6 @@ def search_and_rank_candidates(job_id: str):
     }
 
 
-
-from backend.config.database import get_db_connection
-
-
 def get_job_requirements(job_id: str) -> dict:
     connection = get_db_connection()
     cursor = None
@@ -119,9 +116,7 @@ def get_job_requirements(job_id: str) -> dict:
             "description": result[1],
             "required_skills": result[2] or [],
             "preferred_skills": result[3] or [],
-            "minimum_experience": (
-                float(result[4]) if result[4] is not None else 0.0
-            )
+            "minimum_experience": read_experience(result[4]) or 0.0
         }
 
     finally:

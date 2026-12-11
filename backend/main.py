@@ -1,11 +1,14 @@
 import logging
 import os
 import uuid
+from decimal import Decimal
+from math import isfinite
 from pathlib import Path
 from typing import List
 
 from dotenv import load_dotenv
-from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from pydantic import BaseModel
@@ -46,6 +49,8 @@ from backend.services.storage_service import (
     build_application_object_key,
     create_presigned_s3_download_url,
     is_s3_enabled,
+    resolve_local_object_path,
+    save_local_object,
     upload_bytes_to_s3,
     validate_resume_file_metadata,
 )
@@ -169,7 +174,7 @@ def health_check():
     "/resumes/upload",
     dependencies=[Depends(verify_csrf_token)],
 )
-async def upload_resumes(
+def upload_resumes(
     job_id: str = Form(...),
     files: List[UploadFile] = File(...),
 ):
@@ -211,7 +216,7 @@ async def upload_resumes(
                 file.filename or "",
                 file.content_type,
             )
-            content = await file.read()
+            content = file.file.read(MAX_FILE_SIZE + 1)
 
             if not content:
                 raise ValueError("Uploaded file is empty")
@@ -234,7 +239,6 @@ async def upload_resumes(
                 resume_filename=safe_filename,
                 resume_information=resume_info_dict,
                 processing_status="PROCESSING",
-                uploaded_at_now=True,
                 allow_email_name_fallback=True,
             )
             application_id = created["application_id"]
@@ -248,24 +252,9 @@ async def upload_resumes(
                     filename=safe_filename,
                 )
                 upload_bytes_to_s3(object_key, content, canonical_ct)
-                # Persist s3_key on the application
-                conn = get_db_connection()
-                cur = None
-                try:
-                    cur = conn.cursor()
-                    cur.execute(
-                        "UPDATE applications SET s3_key = %s WHERE application_id = %s",
-                        (object_key, application_id),
-                    )
-                    conn.commit()
-                finally:
-                    if cur is not None:
-                        cur.close()
-                    conn.close()
             else:
-                saved_filename = f"{uuid.uuid4().hex}{extension}"
-                file_path = UPLOAD_DIR / saved_filename
-                file_path.write_bytes(content)
+                object_key = f"bulk/{uuid.uuid4().hex}{extension}"
+                save_local_object(object_key, content)
 
             # Chunk and embed without invoking the LLM a second time
             processed = process_resume(
@@ -278,6 +267,7 @@ async def upload_resumes(
                 application_id=application_id,
                 resume_information=processed["resume_information"],
                 chunks=processed["chunks"],
+                object_key=object_key,
             )
 
             results.append({
@@ -325,7 +315,7 @@ async def upload_resumes(
                 "message": str(error),
             })
 
-        except Exception as error:
+        except Exception:
             logger.exception("Bulk upload failed for file %s", file.filename)
             if application_id is not None:
                 try:
@@ -341,11 +331,11 @@ async def upload_resumes(
                 "candidate_id": candidate_id,
                 "filename": file.filename,
                 "status": "failed",
-                "message": str(error),
+                "message": "Resume processing failed.",
             })
 
         finally:
-            await file.close()
+            file.file.close()
 
     successful = sum(1 for item in results if item["status"] == "success")
 
@@ -450,6 +440,19 @@ async def evaluate_candidates(request: JobDescriptionRequest):
         )
 
 
+def _replace_non_finite_numbers(value):
+    """Use JSON null for non-finite numbers, including in stored resume metadata."""
+    if isinstance(value, float):
+        return value if isfinite(value) else None
+    if isinstance(value, Decimal):
+        return value if value.is_finite() else None
+    if isinstance(value, dict):
+        return {key: _replace_non_finite_numbers(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_replace_non_finite_numbers(item) for item in value]
+    return value
+
+
 class CandidateSearchRequest(BaseModel):
     job_id: str
 
@@ -460,7 +463,7 @@ class CandidateSearchRequest(BaseModel):
 )
 def search_candidates(request: CandidateSearchRequest):
     try:
-        return search_and_rank_candidates(job_id=request.job_id)
+        return _replace_non_finite_numbers(search_and_rank_candidates(job_id=request.job_id))
     except ValueError as error:
         raise HTTPException(status_code=404, detail=str(error))
 
@@ -550,35 +553,58 @@ def get_application(application_id: int):
             detail="Application not found",
         )
 
-    return application
+    return _replace_non_finite_numbers(application)
 
 
 @app.get(
     "/applications/{application_id}/resume-url",
     dependencies=[Depends(get_current_user)],
 )
-def get_application_resume_download_url(application_id: int):
+def get_application_resume_download_url(application_id: int, request: Request):
     application = get_application_by_id(application_id)
     if application is None:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    s3_key = application.get("s3_key")
-    if not s3_key or not is_s3_enabled():
-        raise HTTPException(
-            status_code=404,
-            detail="S3 presigned resume download is not available for this application",
-        )
+    object_key = application.get("s3_key")
+    if not object_key:
+        raise HTTPException(status_code=404, detail="Resume file is unavailable")
 
-    url = create_presigned_s3_download_url(
-        object_key=s3_key,
-        filename=application.get("resume_filename"),
-        expires_in=300,
-    )
+    if is_s3_enabled() and not object_key.startswith("bulk/"):
+        url = create_presigned_s3_download_url(
+            object_key=object_key, filename=application.get("resume_filename"), expires_in=300
+        )
+        return {"application_id": application_id, "download_url": url, "expires_in": 300}
+
+    local_resume_path(application)
     return {
         "application_id": application_id,
-        "download_url": url,
-        "expires_in": 300,
+        "download_url": str(request.url_for("download_application_resume", application_id=application_id)),
     }
+
+
+def local_resume_path(application: dict) -> Path:
+    try:
+        path = resolve_local_object_path(application.get("s3_key") or "")
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Resume file is unavailable") from exc
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Resume file is unavailable")
+    return path
+
+
+@app.get(
+    "/applications/{application_id}/resume",
+    dependencies=[Depends(get_current_user)],
+)
+def download_application_resume(application_id: int):
+    application = get_application_by_id(application_id)
+    if application is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+    return FileResponse(
+        local_resume_path(application),
+        filename=application.get("resume_filename") or "resume",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.post(

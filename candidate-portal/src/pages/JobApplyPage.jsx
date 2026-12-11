@@ -102,7 +102,7 @@ function JobApplyPage() {
       let session = pendingUploadSession;
 
       // Step 1: Create application if we don't already have a pending one for this email
-      if (!session || session.email !== normalizedEmail) {
+      if (!session || session.jobId !== job.job_id || session.email !== normalizedEmail) {
         setStepMessage("Creating your application...");
         const appData = await createPublicApplication({
           job_id: job.job_id,
@@ -114,6 +114,7 @@ function JobApplyPage() {
           application_id: appData.application_id,
           upload_token: appData.upload_token,
           email: normalizedEmail,
+          jobId: job.job_id,
         };
         setPendingUploadSession(session);
       }
@@ -139,6 +140,7 @@ function JobApplyPage() {
       const confirmed = await confirmPublicUpload(session.application_id, {
         upload_token: session.upload_token,
         object_key: uploadMeta.object_key,
+        upload_ticket: uploadMeta.upload_ticket,
         filename: selectedFile.name,
       });
 

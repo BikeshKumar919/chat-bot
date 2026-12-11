@@ -1,52 +1,26 @@
-from urllib.parse import urlencode
-from fastapi import Depends, HTTPException, Response
-from backend.dependencies.auth import (
-    get_current_user,
-    verify_csrf_token
-)
-from backend.repositories.session_repository import delete_session
-
-from backend.services.session_crypto import decrypt_session_data
-from backend.dependencies.auth import get_current_user
-from backend.repositories.session_repository import get_session
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import RedirectResponse
-
-from backend.services.login_transaction_service import (
-    create_login_transaction
-)
-
-from backend.services.cognito_auth import build_login_url
-
-import os
 import hashlib
+import hmac
+import logging
+import os
 import secrets
-
 from datetime import datetime, timedelta, timezone
+from ipaddress import ip_address
+from pathlib import Path
+from urllib.parse import urlencode
 
-from fastapi import Request
-from fastapi.responses import RedirectResponse
+from dotenv import dotenv_values, load_dotenv
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, RedirectResponse
 
-from dotenv import load_dotenv
-
-from backend.services.login_transaction_service import (
-    consume_login_transaction
-)
-
-from backend.services.cognito_auth import (
-    exchange_authorization_code,
-    validate_id_token
-)
-
-from backend.services.session_crypto import encrypt_session_data
-
-from backend.repositories.session_repository import create_session
-
-from fastapi import Depends
-from backend.dependencies.auth import get_current_user
+from backend.dependencies.auth import get_current_user, verify_csrf_token
+from backend.repositories.session_repository import create_session, delete_session, get_session
+from backend.services.cognito_auth import build_login_url, exchange_authorization_code, validate_id_token
+from backend.services.login_transaction_service import create_login_transaction, consume_login_transaction
+from backend.services.session_crypto import decrypt_session_data, encrypt_session_data
 
 
-load_dotenv()
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+load_dotenv(ENV_FILE)
 
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 
@@ -71,14 +45,58 @@ COGNITO_DOMAIN = os.getenv("COGNITO_DOMAIN")
 
 COGNITO_CLIENT_ID = os.getenv("COGNITO_CLIENT_ID")
 
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+
+HR_AUTH_PROVIDER = os.getenv("HR_AUTH_PROVIDER", "local")
+if HR_AUTH_PROVIDER not in {"local", "cognito"}:
+    raise RuntimeError("HR_AUTH_PROVIDER must be local or cognito")
+
+
+def require_local_request(request: Request):
+    try:
+        allowed = request.client and ip_address(request.client.host).is_loopback
+    except ValueError:
+        allowed = False
+    if not allowed or request.url.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise HTTPException(status_code=403, detail="Local HR login requires a loopback connection")
+
+
+def start_session(user_sub: str, token_data: dict):
+    session_id = secrets.token_urlsafe(32)
+    token_data["csrf_token"] = secrets.token_urlsafe(32)
+    create_session(
+        session_id_hash=hashlib.sha256(session_id.encode()).hexdigest(),
+        user_sub=user_sub,
+        encrypted_token_data=encrypt_session_data(token_data),
+        expires_at=datetime.now(timezone.utc) + timedelta(seconds=SESSION_MAX_AGE_SECONDS),
+    )
+    response = RedirectResponse(url=FRONTEND_URL, status_code=303)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=session_id,
+        httponly=True,
+        secure=SESSION_COOKIE_SECURE,
+        samesite=SESSION_COOKIE_SAMESITE,
+        max_age=SESSION_MAX_AGE_SECONDS,
+        path="/",
+    )
+    return response
 
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 @router.get("/login")
-def login():
+def login(request: Request):
+    if HR_AUTH_PROVIDER == "local":
+        require_local_request(request)
+        return HTMLResponse(
+            """<!doctype html><html lang="en"><meta charset="utf-8">
+            <title>Recruiter sign-in</title><main><h1>Recruiter sign-in</h1>
+            <form method="post"><label>Password
+            <input type="password" name="password" required autocomplete="current-password">
+            </label><button type="submit">Sign in</button></form></main></html>""",
+            headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"},
+        )
     try:
         # Step 1: Create and save login transaction
         transaction = create_login_transaction()
@@ -104,13 +122,33 @@ def login():
 
 
 
+@router.post("/login")
+def local_login(request: Request, password: str = Form(..., max_length=1024)):
+    if HR_AUTH_PROVIDER != "local":
+        raise HTTPException(status_code=404)
+    require_local_request(request)
+    if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+        raise HTTPException(status_code=403, detail="Untrusted login origin")
+    expected_password = (
+        os.getenv("LOCAL_HR_PASSWORD")
+        or dotenv_values(ENV_FILE).get("LOCAL_HR_PASSWORD")
+    )
+    if not expected_password:
+        raise HTTPException(status_code=503, detail="Set LOCAL_HR_PASSWORD to enable local HR login")
+    if not hmac.compare_digest(password.encode(), expected_password.encode()):
+        raise HTTPException(status_code=401, detail="Invalid password")
+    return start_session("local-recruiter", {})
+
+
 @router.get("/callback")
 def auth_callback(
-    request: Request,
     code: str = None,
     state: str = None,
     error: str = None
 ):
+    if HR_AUTH_PROVIDER != "cognito":
+        raise HTTPException(status_code=404)
+
     # Step 1: Handle Cognito authentication errors
     if error:
         raise HTTPException(
@@ -152,64 +190,19 @@ def auth_callback(
             expected_nonce=transaction["nonce"]
         )
 
-        user_sub = claims["sub"]
-
-        # Step 5: Generate a new application session ID
-        session_id = secrets.token_urlsafe(32)
-
-        # Store only the SHA-256 hash in PostgreSQL
-        session_id_hash = hashlib.sha256(
-            session_id.encode("utf-8")
-        ).hexdigest()
-
-        csrf_token = secrets.token_urlsafe(32)
-        # Step 6: Encrypt all Cognito tokens
-        token_data = {
-            "id_token": tokens["id_token"],
-            "access_token": tokens["access_token"],
-            "refresh_token": tokens.get("refresh_token"),
-            "csrf_token": csrf_token
-        }
-
-        encrypted_token_data = encrypt_session_data(token_data)
-
-        # Step 7: Set application session expiry
-        expires_at = (
-            datetime.now(timezone.utc)
-            + timedelta(seconds=SESSION_MAX_AGE_SECONDS)
+        return start_session(
+            claims["sub"],
+            {
+                "id_token": tokens["id_token"],
+                "access_token": tokens["access_token"],
+                "refresh_token": tokens.get("refresh_token"),
+            },
         )
-
-        # Step 8: Save authenticated session
-        create_session(
-            session_id_hash=session_id_hash,
-            user_sub=user_sub,
-            encrypted_token_data=encrypted_token_data,
-            expires_at=expires_at
-        )
-
-        # Step 9: Redirect to React and set HttpOnly cookie
-        response = RedirectResponse(
-            url=FRONTEND_URL,
-            status_code=302
-        )
-
-        response.set_cookie(
-            key=SESSION_COOKIE_NAME,
-            value=session_id,
-            httponly=True,
-            secure=SESSION_COOKIE_SECURE,
-            samesite=SESSION_COOKIE_SAMESITE,
-            max_age=SESSION_MAX_AGE_SECONDS,
-            path="/"
-        )
-
-        return response
 
     except HTTPException:
         raise
 
     except Exception:
-        import logging
         logging.exception("Cognito authentication callback failed")
 
         raise HTTPException(
@@ -277,6 +270,9 @@ def logout(
         secure=SESSION_COOKIE_SECURE,
         samesite=SESSION_COOKIE_SAMESITE
     )
+
+    if HR_AUTH_PROVIDER == "local":
+        return {"message": "Logged out successfully"}
 
     # 3. Construct Cognito logout URL
     cognito_logout_url = (

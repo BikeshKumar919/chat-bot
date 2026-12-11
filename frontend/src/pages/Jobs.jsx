@@ -1,8 +1,28 @@
 
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import api from "../services/api";
 
 function Jobs() {
+  const [jobApplications, setJobApplications] = useState({});
+
+  const toggleApplications = async (jobId) => {
+    if (jobApplications[jobId] && !jobApplications[jobId].error) {
+      setJobApplications((previous) => ({ ...previous, [jobId]: null }));
+      return;
+    }
+    setJobApplications((previous) => ({ ...previous, [jobId]: { loading: true } }));
+    try {
+      const { data } = await api.get(`/jobs/${encodeURIComponent(jobId)}/applications`);
+      setJobApplications((previous) => ({
+        ...previous,
+        [jobId]: { applications: data.applications },
+      }));
+    } catch {
+      setJobApplications((previous) => ({ ...previous, [jobId]: { error: true } }));
+    }
+  };
+
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -290,6 +310,29 @@ function Jobs() {
                       <strong>Experience:</strong>{" "}
                       {job.minimum_experience ?? "Not specified"} years
                     </p>
+
+                    <button
+                      type="button"
+                      className="btn btn-outline-primary btn-sm mt-3"
+                      disabled={jobApplications[job.job_id]?.loading}
+                      aria-expanded={Boolean(jobApplications[job.job_id])}
+                      onClick={() => toggleApplications(job.job_id)}
+                    >
+                      {jobApplications[job.job_id]?.applications ? "Hide applications" : "View applications"}
+                    </button>
+                    {jobApplications[job.job_id]?.loading && <p>Loading applications...</p>}
+                    {jobApplications[job.job_id]?.error && <p role="alert">Unable to load applications.</p>}
+                    {jobApplications[job.job_id]?.applications?.length === 0 && <p>No applications yet.</p>}
+                    {jobApplications[job.job_id]?.applications?.map((application) => (
+                      <div className="mt-2" key={application.application_id}>
+                        <Link to={`/applications/${application.application_id}`}>
+                          {application.candidate_name}
+                        </Link>
+                        <div className="text-muted small">
+                          {application.processing_status} · {application.review_status}
+                        </div>
+                      </div>
+                    ))}
 
                   </div>
                 </div>

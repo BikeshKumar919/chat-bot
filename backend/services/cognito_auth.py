@@ -7,7 +7,6 @@ import secrets
 import urllib.request
 import urllib.parse
 
-import boto3
 import jwt
 
 from dotenv import load_dotenv
@@ -18,12 +17,12 @@ load_dotenv()
 AWS_PROFILE = os.getenv("AWS_PROFILE", "aws-personal")
 AWS_REGION = os.getenv("AWS_REGION", "ap-south-2")
 
-COGNITO_USER_POOL_ID = os.environ["COGNITO_USER_POOL_ID"]
-COGNITO_CLIENT_ID = os.environ["COGNITO_CLIENT_ID"]
-COGNITO_CLIENT_SECRET_ARN = os.environ["COGNITO_CLIENT_SECRET_ARN"]
+COGNITO_USER_POOL_ID = os.getenv("COGNITO_USER_POOL_ID", "")
+COGNITO_CLIENT_ID = os.getenv("COGNITO_CLIENT_ID", "")
+COGNITO_CLIENT_SECRET_ARN = os.getenv("COGNITO_CLIENT_SECRET_ARN", "")
 
-COGNITO_DOMAIN = os.environ["COGNITO_DOMAIN"].rstrip("/")
-COGNITO_CALLBACK_URL = os.environ["COGNITO_CALLBACK_URL"]
+COGNITO_DOMAIN = os.getenv("COGNITO_DOMAIN", "").rstrip("/")
+COGNITO_CALLBACK_URL = os.getenv("COGNITO_CALLBACK_URL", "")
 
 COGNITO_ISSUER = (
     f"https://cognito-idp.{AWS_REGION}.amazonaws.com/"
@@ -32,24 +31,18 @@ COGNITO_ISSUER = (
 
 OIDC_DISCOVERY_URL = f"{COGNITO_ISSUER}/.well-known/openid-configuration"
 
-AWS_SESSION = boto3.Session(
-    profile_name=AWS_PROFILE,
-    region_name=AWS_REGION
-)
-
-SECRETS_CLIENT = AWS_SESSION.client("secretsmanager")
-
-
-
-
-
 def get_cognito_client_secret():
     """
     Retrieve the current Cognito client secret
     from AWS Secrets Manager.
     """
 
-    response = SECRETS_CLIENT.get_secret_value(
+    import boto3
+
+    client = boto3.Session(
+        profile_name=AWS_PROFILE, region_name=AWS_REGION
+    ).client("secretsmanager")
+    response = client.get_secret_value(
         SecretId=COGNITO_CLIENT_SECRET_ARN,
         VersionStage="AWSCURRENT"
     )
