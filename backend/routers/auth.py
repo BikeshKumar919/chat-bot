@@ -44,6 +44,7 @@ SESSION_MAX_AGE_SECONDS = int(
 COGNITO_DOMAIN = os.getenv("COGNITO_DOMAIN")
 
 COGNITO_CLIENT_ID = os.getenv("COGNITO_CLIENT_ID")
+COGNITO_LOGOUT_URL = os.getenv("COGNITO_LOGOUT_URL", "http://localhost:8000/auth/login")
 
 
 HR_AUTH_PROVIDER = os.getenv("HR_AUTH_PROVIDER", "local")
@@ -279,7 +280,7 @@ def logout(
         f"{COGNITO_DOMAIN.rstrip('/')}/logout?"
         + urlencode({
             "client_id": COGNITO_CLIENT_ID,
-            "logout_uri": "http://localhost:8000/auth/login"
+            "logout_uri": COGNITO_LOGOUT_URL
         })
     )
 

@@ -14,7 +14,7 @@ from jwt import PyJWKClient
 
 load_dotenv()
 
-AWS_PROFILE = os.getenv("AWS_PROFILE", "aws-personal")
+AWS_PROFILE = os.getenv("AWS_PROFILE") or None
 AWS_REGION = os.getenv("AWS_REGION", "ap-south-2")
 
 COGNITO_USER_POOL_ID = os.getenv("COGNITO_USER_POOL_ID", "")

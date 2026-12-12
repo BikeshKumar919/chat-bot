@@ -1,8 +1,8 @@
 
 import api, { clearCsrfToken } from "./api";
 
-export const getCurrentUser = async () => {
-  const response = await api.get("/auth/me");
+export const getCurrentUser = async (signal) => {
+  const response = await api.get("/auth/me", { signal, skipAuthRedirect: true, timeout: 10000 });
   return response.data;
 };
 

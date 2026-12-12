@@ -35,6 +35,7 @@ def is_s3_enabled() -> bool:
 
 def _get_s3_client():
     import boto3
+    from botocore.config import Config
 
     aws_region = os.getenv("AWS_REGION", "ap-south-2")
     aws_profile = os.getenv("AWS_PROFILE", "").strip()
@@ -44,7 +45,12 @@ def _get_s3_client():
     else:
         session = boto3.Session(region_name=aws_region)
 
-    return session.client("s3")
+    # Sign the final regional host so browsers can PUT without an S3 redirect.
+    return session.client(
+        "s3",
+        endpoint_url=f"https://s3.{aws_region}.amazonaws.com",
+        config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
+    )
 
 
 def sanitize_filename(filename: str) -> str:
